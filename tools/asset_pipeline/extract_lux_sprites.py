@@ -28,6 +28,7 @@ SHEETS = {
     "behavior": "media-generation-behavior-states-infographic-sh-0-bd88ed11-b6a5-41de-885f-2f60e4fd991f.webp",
     "mood": "media-generation-mood-and-condition-states-info-0-2f6ea662-b1dc-423b-a3cc-29f5c9d9cb67.webp",
     "action": "media-generation-action-and-magic-poses-infogra-0-d19071e6-d150-46a0-b585-1b987957492b.webp",
+    "angles": "media-generation-extended-full-body-camera-angl-0-5d0c0672-492d-48a1-a8b0-816f6652f792.webp",
 }
 
 # frame name -> (sheet, crop box l,t,r,b). Boxes are generous; neighbor
@@ -46,6 +47,7 @@ FRAMES = {
     "sick":         ("mood",     (1420, 35, 1900, 545)),
     "critical":     ("mood",     (35, 575, 625, 1065)),
     "dead":         ("mood",     (1735, 575, 2320, 1065)),
+    "back":         ("angles",   (1360, 40, 1785, 535)),
 }
 
 CANVAS = 512
@@ -146,7 +148,27 @@ def main() -> int:
               for name, fname in SHEETS.items()}
     for frame, (sheet, box) in FRAMES.items():
         crop = sheets[sheet].crop(box)
-        sprite = normalize(drop_neighbor_fragments(remove_background(crop, ghost=(frame == "dead"))))
+        cut = remove_background(crop, ghost=(frame == "dead"))
+        if frame == "back":
+            # The back-view lantern glass is pale cyan with a broken
+            # outline; the border flood leaks in and despill darkens
+            # it. Restore original sheet colors inside the lantern
+            # ellipse and raise alpha where the pixel is not cream.
+            rgb = np.asarray(crop).astype(np.float32)
+            arr = np.asarray(cut).copy().astype(np.float32)
+            h, w = rgb.shape[:2]
+            yy, xx = np.mgrid[0:h, 0:w]
+            ellipse = np.clip(1 - (((xx - 104) / 42.0) ** 2
+                                   + ((yy - 252) / 60.0) ** 2), 0, 1)
+            mask = np.clip(ellipse * 2.2, 0, 1)
+            bg = np.median(np.concatenate(
+                [rgb[:12].reshape(-1, 3), rgb[-12:].reshape(-1, 3)]), axis=0)
+            dist = np.sqrt(((rgb - bg) ** 2).sum(axis=2))
+            arr[:, :, :3] = rgb * mask[:, :, None] + arr[:, :, :3] * (1 - mask[:, :, None])
+            arr[:, :, 3] = np.maximum(
+                arr[:, :, 3], mask * np.clip((dist - 5) / 13.0, 0, 1) * 255)
+            cut = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
+        sprite = normalize(drop_neighbor_fragments(cut))
         arr = np.asarray(sprite).copy()
         arr[arr[:, :, 3] < 8, :3] = 0
         sprite = Image.fromarray(arr, "RGBA")

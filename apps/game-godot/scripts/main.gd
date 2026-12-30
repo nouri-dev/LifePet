@@ -1,6 +1,6 @@
 extends Node2D
 
-## LifePet game world — the house (v0.0.7 painted Lux sprite rig).
+## LifePet game world — the house (v0.0.8 Skeleton2D Lux rig).
 ## Warm detailed interior drawn entirely with Godot nodes/polygons:
 ## perspective walls/floor, window light, lamp glow, soft shadows,
 ## detailed furniture, dust motes in the light. The house is the pet's

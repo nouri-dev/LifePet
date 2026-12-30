@@ -117,7 +117,7 @@ public static class CharacterRegistry
                 "assets/characters/lux/hungry.png", "assets/characters/lux/sick.png",
                 "assets/characters/lux/critical.png", "assets/characters/lux/dead.png",
                 "assets/characters/lux/mischief.png", "assets/characters/lux/lock.png",
-                "assets/characters/lux/whistle-run.png",
+                "assets/characters/lux/whistle-run.png", "assets/characters/lux/back.png",
             },
             RigPath = "assets/characters/lux/rig.json",
         },

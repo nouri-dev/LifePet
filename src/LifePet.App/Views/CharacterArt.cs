@@ -11,7 +11,9 @@ namespace LifePet.App.Views;
 /// <summary>
 /// Desktop character renderer. Lux uses painted sprite art: a layered
 /// rig (hat/head/body/arms/lanterns/feet-hem, pivots in
-/// assets/characters/lux/rig.json) animated part by part for idle/walk,
+/// assets/characters/lux/rig.json) animated part by part for idle/walk
+/// with eased pendulum keyframes (lantern swing + float, hat lag,
+/// robe sway/skew, arm counter-swing),
 /// plus pose sprites for work/sleep/happy/hungry/sick/critical/dead.
 /// Other packs are vector-drawn for now (fallback technology); adding a
 /// character = sprite pack or one more Draw method here and in the
@@ -227,20 +229,59 @@ public static class CharacterArt
     private static Point Pivot(double x, double y) =>
         new(SpriteX + x * SpriteScale, SpriteY + y * SpriteScale);
 
+    /// <summary>Eased pendulum around a pivot: keyframed swing through
+    /// center with sine easing (fast through the middle, soft at the
+    /// extremes, like a real hanging lantern), plus optional vertical
+    /// float and robe skew. Phase offsets create the lag between head,
+    /// hat, arms and lanterns.</summary>
     private static void SwayAround(
-        UIElement element, Point pivot, double degrees, double seconds, double phase = 0)
+        UIElement element, Point pivot, double degrees, double seconds,
+        double phase = 0, double floatPx = 0, double skewDegrees = 0)
     {
-        var transform = new RotateTransform(0, pivot.X, pivot.Y);
-        element.RenderTransform = transform;
-        var animation = new DoubleAnimation(-degrees, degrees,
-            TimeSpan.FromSeconds(seconds))
+        var rotate = new RotateTransform(0, pivot.X, pivot.Y);
+        var group = new TransformGroup();
+        group.Children.Add(rotate);
+        var duration = TimeSpan.FromSeconds(seconds * 2);
+        var swing = new DoubleAnimationUsingKeyFrames
         {
-            AutoReverse = true,
+            Duration = duration,
             RepeatBehavior = RepeatBehavior.Forever,
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
             BeginTime = TimeSpan.FromSeconds(-phase),
         };
-        transform.BeginAnimation(RotateTransform.AngleProperty, animation);
+        foreach (var (fraction, angle) in new[]
+                 { (0.0, -degrees), (0.25, 0.0), (0.5, degrees), (0.75, 0.0), (1.0, -degrees) })
+            swing.KeyFrames.Add(new EasingDoubleKeyFrame(angle,
+                KeyTime.FromTimeSpan(TimeSpan.FromSeconds(seconds * 2 * fraction)),
+                new SineEase { EasingMode = EasingMode.EaseInOut }));
+        rotate.BeginAnimation(RotateTransform.AngleProperty, swing);
+        if (floatPx > 0)
+        {
+            var translate = new TranslateTransform();
+            group.Children.Add(translate);
+            translate.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(0, -floatPx, TimeSpan.FromSeconds(seconds))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever,
+                    EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+                    BeginTime = TimeSpan.FromSeconds(-phase),
+                });
+        }
+        if (skewDegrees > 0)
+        {
+            var skew = new SkewTransform(0, 0, pivot.X, pivot.Y);
+            group.Children.Add(skew);
+            skew.BeginAnimation(SkewTransform.AngleXProperty,
+                new DoubleAnimation(-skewDegrees, skewDegrees,
+                    TimeSpan.FromSeconds(seconds))
+                {
+                    AutoReverse = true,
+                    RepeatBehavior = RepeatBehavior.Forever,
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut },
+                    BeginTime = TimeSpan.FromSeconds(-phase),
+                });
+        }
+        element.RenderTransform = group;
     }
 
     private static void DrawLuxSprite(Canvas c, Mood m)
@@ -257,7 +298,8 @@ public static class CharacterArt
             var poseImage = LuxLayer(pose);
             if (poseImage is not null)
             {
-                if (m.Sleepy) Bob(poseImage, 2, 2.2); // slow breathing
+                if (m.Sleepy) Bob(poseImage, 2, 2.6); // slow breathing
+                else if (m.Working) Bob(poseImage, 1.2, 0.28); // typing bob
                 Add(c, poseImage);
                 return;
             }
@@ -267,18 +309,22 @@ public static class CharacterArt
 
         // Idle/walk: layered rig, parts move around their pivots.
         var layers = new (string File, double PivotX, double PivotY,
-            double Degrees, double Seconds, double Phase)[]
+            double Degrees, double Seconds, double Phase,
+            double FloatPx, double Skew)[]
         {
-            ("Rig/lantern-left.png", 142, 148, 6, 1.7, 0.2),
-            ("Rig/lantern-right.png", 366, 182, 6, 1.9, 0.9),
-            ("Rig/body.png", 256, 492, 1.1, 1.6, 0),
-            ("Rig/feet-hem.png", 256, 468, 0.6, 1.6, 0.4),
-            ("Rig/arm-left.png", 208, 272, 7, 0.85, 0),
-            ("Rig/arm-right.png", 318, 272, 7, 0.85, 0.85),
-            ("Rig/head.png", 256, 228, 2.2, 2.4, 0.3),
-            ("Rig/hat.png", 256, 142, 3.4, 2.4, 0.75), // hat lag
+            // Lanterns: pendulum swing + float, counter-phase to arms.
+            ("Rig/lantern-left.png", 142, 148, 7, 1.7, 0.45, 3.2, 0),
+            ("Rig/lantern-right.png", 366, 182, 7, 1.9, 1.25, 3.2, 0),
+            // Robe: gentle sway + skew so the hem trails the body.
+            ("Rig/body.png", 256, 492, 1.2, 1.6, 0, 0, 1.1),
+            ("Rig/feet-hem.png", 256, 468, 0.9, 1.6, 0.55, 0, 1.6),
+            // Arms counter-swing against each other.
+            ("Rig/arm-left.png", 208, 272, 8, 0.85, 0, 0, 0),
+            ("Rig/arm-right.png", 318, 272, 8, 0.85, 0.85, 0, 0),
+            ("Rig/head.png", 256, 228, 2.4, 2.4, 0.3, 0, 0),
+            ("Rig/hat.png", 256, 142, 4.2, 2.4, 1.05, 0, 0), // hat lag
         };
-        foreach (var (file, px, py, degrees, seconds, phase) in layers)
+        foreach (var (file, px, py, degrees, seconds, phase, floatPx, skew) in layers)
         {
             var layer = LuxLayer(file);
             if (layer is null)
@@ -286,7 +332,7 @@ public static class CharacterArt
                 DrawLux(c, m); // vector fallback
                 return;
             }
-            SwayAround(layer, Pivot(px, py), degrees, seconds, phase);
+            SwayAround(layer, Pivot(px, py), degrees, seconds, phase, floatPx, skew);
             Add(c, layer);
         }
     }

@@ -1,14 +1,17 @@
 class_name Pet
 extends Node2D
 
-## Character renderer for the game world. Lux uses painted sprite art:
-## a layered rig (hat/head/body/arms/lanterns/feet-hem/sparkles, pivots
-## in assets/characters/lux/rig.json) assembled as a Node2D hierarchy
-## and animated part by part (breathing, hat lag, lantern float/swing
-## + glow pulse, arm swing while walking, robe sway, head tilt, blink
-## eyelids, jump squash-stretch from the house tween), plus pose
-## sprites for work/sleep/happy/hungry/sick/critical/dead/mischief/
-## lock/whistle-run. Other packs are vector-drawn for now (fallback).
+## Character renderer for the game world. Lux uses painted sprite art
+## on a Skeleton2D/Bone2D rig (v0.0.8): root -> spine -> head -> hat,
+## arms and lanterns hang off the spine, robe hem off the root; the
+## robe/body is a Polygon2D mesh skinned to spine+hem bones so bending
+## is soft, not a rigid rotation. Procedural eased animation:
+## breathing, walk bob/lean + arm counter-swing, lantern pendulum
+## springs, hat lag spring, robe sway, blink, jump squash-stretch,
+## sleep breathing, work typing bob, mischief sneak lean, lock sit.
+## Pose sprites cover work/sleep/happy/hungry/sick/critical/dead/
+## mischief/lock/whistle-run, and the painted back view shows when
+## leaving through the door. Other packs are vector-drawn (fallback).
 ## Local space matches the WPF art: 180x200, center x=90, ground
 ## y=188; the house scales this node up. See docs/characters-fa.md.
 
@@ -19,27 +22,42 @@ var facing := 1.0
 var walking := false
 var back_view := false
 var working := false
+var mischief := false
+var locked := false
 
 var _blink_timer := 0.0
 var _time := 0.0
 var _base_scale := Vector2.ONE
+var _jump_t := -1.0
+var _lid_scale := 0.02
+# Spring state for pendulum parts (angle, angular velocity).
+var _spring := {"hat": [0.0, 0.0], "lantern-left": [0.0, 0.0],
+	"lantern-right": [0.0, 0.0], "hem": [0.0, 0.0]}
 
 # Lux painted sprite rig (512 canvas scaled into 180x200 local space).
 const SPRITE_SCALE := 0.37
-const RIG_LAYERS := [
-	["lantern-left", Vector2(142, 148)], ["lantern-right", Vector2(366, 182)],
-	["body", Vector2(256, 492)], ["feet-hem", Vector2(256, 468)],
-	["arm-left", Vector2(208, 272)], ["arm-right", Vector2(318, 272)],
-	["head", Vector2(256, 228)], ["hat", Vector2(256, 142)],
-	["sparkles", Vector2(256, 256)],
-]
+# Bone name -> [parent bone, position in rig canvas coords, layer, z]
+const BONES := {
+	"root": ["", Vector2(256, 492), "", 0],
+	"spine": ["root", Vector2(256, 300), "", 0],
+	"hem": ["root", Vector2(256, 468), "feet-hem", 2],
+	"head": ["spine", Vector2(256, 228), "head", 4],
+	"hat": ["head", Vector2(256, 142), "hat", 5],
+	"arm-left": ["spine", Vector2(208, 272), "arm-left", 3],
+	"arm-right": ["spine", Vector2(318, 272), "arm-right", 3],
+	"lantern-left": ["spine", Vector2(142, 148), "lantern-left", 0],
+	"lantern-right": ["spine", Vector2(366, 182), "lantern-right", 0],
+	"sparkles": ["root", Vector2(256, 256), "sparkles", 6],
+}
 const POSE_FOR_MOOD := {
 	"dead": "dead", "critical": "critical", "sick": "sick",
 	"hungry": "hungry", "sleepy": "sleep",
 }
 var _rig: Node2D
-var _rig_parts: Dictionary = {}
+var _skeleton: Skeleton2D
+var _bones: Dictionary = {}
 var _pose_sprite: Sprite2D
+var _pose_base := Vector2.ZERO
 var _eyelids: Array[Polygon2D] = []
 var _pose_textures: Dictionary = {}
 
@@ -49,23 +67,44 @@ func _ready() -> void:
 	_build_lux_sprite()
 
 
+func _bone(parent_name: String, bone_name: String, pos: Vector2) -> Bone2D:
+	var bone := Bone2D.new()
+	bone.name = bone_name
+	bone.set_autocalculate_length_and_angle(false)
+	bone.length = 48.0
+	bone.bone_angle = 0.0
+	if parent_name == "":
+		bone.position = pos
+		_skeleton.add_child(bone)
+	else:
+		var parent: Bone2D = _bones[parent_name]
+		bone.position = pos - (BONES[parent_name][1] as Vector2)
+		parent.add_child(bone)
+	bone.rest = Transform2D(0.0, bone.position)
+	_bones[bone_name] = bone
+	return bone
+
+
 func _build_lux_sprite() -> void:
 	_rig = Node2D.new()
 	_rig.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
 	_rig.position = Vector2(90 - 256 * SPRITE_SCALE, 188 - 492 * SPRITE_SCALE)
 	add_child(_rig)
-	for entry in RIG_LAYERS:
-		var part := Node2D.new()
-		part.position = entry[1]
-		var sprite := Sprite2D.new()
-		sprite.centered = false
-		sprite.position = -entry[1]
-		sprite.texture = load("res://assets/characters/lux/rig/%s.png" % entry[0])
-		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-		part.add_child(sprite)
-		_rig.add_child(part)
-		_rig_parts[entry[0]] = part
-	# Blink eyelids over the amber eyes (head-local, follows head part).
+	_skeleton = Skeleton2D.new()
+	_rig.add_child(_skeleton)
+	for bone_name in BONES:
+		var spec: Array = BONES[bone_name]
+		var bone := _bone(spec[0], bone_name, spec[1])
+		if spec[2] != "":
+			var sprite := Sprite2D.new()
+			sprite.centered = false
+			sprite.position = -(spec[1] as Vector2)
+			sprite.texture = load("res://assets/characters/lux/rig/%s.png" % spec[2])
+			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+			sprite.z_index = spec[3]
+			bone.add_child(sprite)
+	_build_robe_mesh()
+	# Blink eyelids over the amber eyes (head-bone local).
 	for eye_x in [218.0, 294.0]:
 		var lid := Polygon2D.new()
 		var points := PackedVector2Array()
@@ -76,19 +115,70 @@ func _build_lux_sprite() -> void:
 		lid.color = Color(0.96, 0.93, 0.88)
 		lid.position = Vector2(eye_x, 168) - Vector2(256, 228)
 		lid.scale = Vector2(1, 0.02)
-		_rig_parts["head"].add_child(lid)
+		lid.z_index = 5
+		(_bones["head"] as Bone2D).add_child(lid)
 		_eyelids.append(lid)
 	_pose_sprite = Sprite2D.new()
 	_pose_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
-	_pose_sprite.position = Vector2(90, 188 - 256 * SPRITE_SCALE)
+	_pose_base = Vector2(90, 188 - 256 * SPRITE_SCALE)
+	_pose_sprite.position = _pose_base
 	_pose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_pose_sprite)
 	_update_lux_sprite()
 
 
+## Robe/body as a skinned Polygon2D grid mesh: upper vertices follow
+## the spine bone, lower vertices the hem bone, blended in between,
+## so the robe bends softly instead of rotating as one rigid card.
+func _build_robe_mesh() -> void:
+	var cols := 6
+	var rows := 8
+	var x0 := 104.0
+	var x1 := 408.0
+	var y0 := 12.0
+	var y1 := 494.0
+	var points := PackedVector2Array()
+	var spine_w := PackedFloat32Array()
+	var hem_w := PackedFloat32Array()
+	for r in range(rows):
+		for c in range(cols):
+			var x := lerpf(x0, x1, float(c) / float(cols - 1))
+			var y := lerpf(y0, y1, float(r) / float(rows - 1))
+			points.append(Vector2(x, y))
+			var w := clampf((452.0 - y) / 170.0, 0.0, 1.0)
+			w = w * w * (3.0 - 2.0 * w) # smoothstep blend
+			spine_w.append(w)
+			hem_w.append(1.0 - w)
+	var tris: Array = []
+	for r in range(rows - 1):
+		for c in range(cols - 1):
+			var a := r * cols + c
+			tris.append(PackedInt32Array([a, a + 1, a + cols]))
+			tris.append(PackedInt32Array([a + 1, a + cols + 1, a + cols]))
+	var mesh := Polygon2D.new()
+	mesh.texture = load("res://assets/characters/lux/rig/body.png")
+	mesh.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mesh.polygon = points
+	mesh.uv = points
+	mesh.polygons = tris
+	mesh.skeleton = NodePath("../Skeleton2D")
+	mesh.bones = [
+		[NodePath("root/spine"), spine_w],
+		[NodePath("root/hem"), hem_w],
+	]
+	mesh.z_index = 1
+	_rig.add_child(mesh)
+
+
 func _lux_pose() -> String:
+	if back_view:
+		return "back" # painted back view while leaving through the door
 	if walking:
 		return "" # rig-animated walk, never a sliding static image
+	if locked:
+		return "lock"
+	if mischief:
+		return "mischief"
 	if mood in POSE_FOR_MOOD:
 		return POSE_FOR_MOOD[mood]
 	if working:
@@ -110,36 +200,104 @@ func _update_lux_sprite() -> void:
 		_pose_sprite.texture = _pose_textures[pose]
 
 
-func _animate_lux_rig() -> void:
+## Damped spring toward a moving target: gives lanterns/hat/hem their
+## pendulum lag instead of snapping to a sine.
+func _spring_to(key: String, target: float, stiffness: float,
+		damping: float, delta: float) -> float:
+	var state: Array = _spring[key]
+	var accel: float = (target - float(state[0])) * stiffness - float(state[1]) * damping
+	state[1] = float(state[1]) + accel * delta
+	state[0] = float(state[0]) + float(state[1]) * delta
+	_spring[key] = state
+	return float(state[0])
+
+
+func play_jump() -> void:
+	_jump_t = 0.0
+
+
+func _jump_offset() -> float:
+	if _jump_t < 0.0:
+		return 0.0
+	var t := clampf(_jump_t / 0.62, 0.0, 1.0)
+	return sin(t * PI) * 44.0
+
+
+func _animate_lux_rig(delta: float) -> void:
 	if _rig == null or not _rig.visible:
 		return
 	var t := _time
-	var walk_phase := sin(t * 9.0)
-	var swing := 0.30 if walking else 0.10
-	_rig_parts["arm-left"].rotation = walk_phase * swing
-	_rig_parts["arm-right"].rotation = -walk_phase * swing
-	_rig_parts["body"].rotation = sin(t * (9.0 if walking else 2.6)) * (0.028 if walking else 0.014)
-	_rig_parts["body"].scale = Vector2(1, 1 + sin(t * 2.6) * 0.012) # breathing
-	_rig_parts["feet-hem"].rotation = sin(t * 9.0 - 0.5) * (0.05 if walking else 0.015)
-	_rig_parts["head"].rotation = sin(t * (9.0 if walking else 1.9)) * (0.05 if walking else 0.035)
-	# Hat lag: follows the head a beat late, tilts when sleepy.
-	_rig_parts["hat"].rotation = sin(t * (9.0 if walking else 1.9) - 0.8) * 0.06
+	var walk := 1.0 if walking else 0.0
+	var phase := t * (9.0 if walking else 2.6)
+	var swing := sin(phase)
+	# Root bob + spine lean/breathing (soft robe bend via mesh skin).
+	(_bones["root"] as Bone2D).position = Vector2(256,
+		492 - absf(sin(phase)) * 10.0 * walk - sin(t * 2.6) * 1.6)
+	(_bones["spine"] as Bone2D).rotation = \
+		sin(phase) * 0.030 * walk + sin(t * 2.6) * 0.012 \
+		+ facing * 0.045 * walk
+	(_bones["spine"] as Bone2D).scale = Vector2(1, 1 + sin(t * 2.6) * 0.012)
+	# Hem sway lags the walk through a spring; mesh lower verts follow.
+	(_bones["hem"] as Bone2D).rotation = _spring_to("hem",
+		sin(phase - 0.6) * (0.055 if walking else 0.016), 46.0, 7.5, delta)
+	# Arm counter-swing (IK-ish: lanterns counter the same-side arm).
+	(_bones["arm-left"] as Bone2D).rotation = swing * (0.34 if walking else 0.10)
+	(_bones["arm-right"] as Bone2D).rotation = -swing * (0.34 if walking else 0.10)
+	(_bones["head"] as Bone2D).rotation = \
+		sin(phase) * 0.045 * walk + sin(t * 1.9) * 0.030
+	# Hat lag spring, extra tilt when sleepy.
+	(_bones["hat"] as Bone2D).rotation = _spring_to("hat",
+		sin(phase - 0.8) * (0.07 if walking else 0.035), 34.0, 5.5, delta)
 	for i in range(2):
-		var name := "lantern-left" if i == 0 else "lantern-right"
-		var part: Node2D = _rig_parts[name]
-		var pivot: Vector2 = RIG_LAYERS[i][1]
-		part.position = pivot + Vector2(
+		var key := "lantern-left" if i == 0 else "lantern-right"
+		var bone: Bone2D = _bones[key]
+		var base: Vector2 = BONES[key][1]
+		var parent_pos: Vector2 = BONES["spine"][1]
+		bone.position = base - parent_pos + Vector2(
 			sin(t * 2.1 + i * 1.7) * 5.0,
 			sin(t * 2.6 + i * 2.2) * (9.0 if walking else 6.0))
-		part.rotation = sin(t * 2.3 + i * 1.9) * (0.16 if walking else 0.10)
+		bone.rotation = _spring_to(key,
+			sin(phase + i * 1.9) * (0.20 if walking else 0.11), 40.0, 6.0, delta)
 		var glow := 0.92 + 0.14 * (0.5 + 0.5 * sin(t * 3.4 + i * 2.0))
-		part.modulate = Color(glow, glow, glow) if working else Color(0.96, 0.96, 0.96)
-	var sparkles: Node2D = _rig_parts["sparkles"]
+		bone.modulate = Color(glow, glow, glow) if working else Color(0.96, 0.96, 0.96)
+	var sparkles: Bone2D = _bones["sparkles"]
 	sparkles.visible = working
 	sparkles.modulate.a = 0.55 + 0.45 * sin(t * 4.2)
 	sparkles.rotation = sin(t * 1.4) * 0.04
+	_lid_scale = lerpf(_lid_scale, 1.0 if blink > 0.5 else 0.02,
+		clampf(delta * 26.0, 0.0, 1.0))
 	for lid in _eyelids:
-		lid.scale.y = 1.0 if blink > 0.5 else 0.02
+		lid.scale.y = _lid_scale
+
+
+func _animate_pose() -> void:
+	if _pose_sprite == null or not _pose_sprite.visible:
+		return
+	var t := _time
+	var pose := _lux_pose()
+	var offset := Vector2.ZERO
+	var rot := 0.0
+	var squash := 1.0
+	match pose:
+		"sleep": # slow breathing
+			squash = 1.0 + sin(t * 1.7) * 0.018
+		"work": # typing bob
+			offset.y = -absf(sin(t * 11.0)) * 2.2
+			rot = sin(t * 11.0) * 0.008
+		"mischief": # sneak lean
+			rot = -0.055 + sin(t * 3.2) * 0.02
+			offset.x = sin(t * 3.2) * 3.0
+		"lock": # seated, still, slight settle
+			squash = 0.975 + sin(t * 1.7) * 0.006
+		"back": # walking away bob
+			offset.y = -absf(sin(t * 9.0)) * 4.0
+			rot = sin(t * 9.0) * 0.02
+		"happy":
+			offset.y = -absf(sin(t * 6.0)) * 5.0
+	_pose_sprite.position = _pose_base + offset
+	_pose_sprite.rotation = rot
+	_pose_sprite.scale = Vector2(SPRITE_SCALE * (2.0 - squash),
+		SPRITE_SCALE * squash)
 
 
 func _process(delta: float) -> void:
@@ -148,14 +306,23 @@ func _process(delta: float) -> void:
 	if _blink_timer > 3.4:
 		_blink_timer = 0.0
 	blink = 1.0 if _blink_timer < 0.14 else 0.0
-	# Squash-and-stretch breathing / walk bounce.
+	if _jump_t >= 0.0:
+		_jump_t += delta
+		if _jump_t > 0.62:
+			_jump_t = -1.0
+	# Squash-and-stretch breathing / walk bounce / jump stretch.
 	var speed := 9.0 if walking else 2.6
 	var amp := 0.055 if walking else 0.028
 	var squash := sin(_time * speed) * amp
+	if _jump_t >= 0.0:
+		squash += sin(clampf(_jump_t / 0.62, 0.0, 1.0) * PI) * 0.10
 	scale = Vector2(_base_scale.x * facing * (1.0 - squash * 0.7),
 		_base_scale.y * (1.0 + squash))
+	if _rig != null:
+		_rig.position.y = 188 - 492 * SPRITE_SCALE - _jump_offset()
 	_update_lux_sprite()
-	_animate_lux_rig()
+	_animate_lux_rig(delta)
+	_animate_pose()
 	queue_redraw()
 
 

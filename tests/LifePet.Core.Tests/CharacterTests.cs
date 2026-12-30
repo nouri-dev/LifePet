@@ -285,7 +285,7 @@ public class CharacterFirstRunTests
     public void Lux_HasPaintedSpritePackAndRig()
     {
         var lux = CharacterRegistry.Find("lux");
-        Assert.Equal(13, lux.SpriteFrames.Count);
+        Assert.Equal(14, lux.SpriteFrames.Count);
         Assert.All(lux.SpriteFrames, f =>
             Assert.StartsWith("assets/characters/lux/", f));
         Assert.Equal("assets/characters/lux/rig.json", lux.RigPath);
