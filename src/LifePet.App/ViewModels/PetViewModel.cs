@@ -48,6 +48,16 @@ public sealed partial class PetViewModel : ObservableObject
     /// <summary>Set by the window while the user drags the pet.</summary>
     public bool IsDragging { get; set; }
 
+    /// <summary>Core's roaming gate (v0.0.9): the window asks before and
+    /// during every trip, so dragging/locking/sleep/sickness stops it.</summary>
+    public bool RoamingAllowed => RoamPlanner.CanRoam(new RoamContext(
+        MovementEnabled: _pet.Settings.MovementEnabled,
+        IsDragging: IsDragging,
+        LockActive: _lockOverlay is not null,
+        VisualState: VisualState,
+        Condition: _pet.Condition,
+        Location: _pet.State.Location));
+
     public ILocalizationService Loc { get; }
 
     [ObservableProperty] private string _bubbleText = "";
@@ -188,13 +198,15 @@ public sealed partial class PetViewModel : ObservableObject
         _foregroundTimer.Tick += (_, _) => MonitorForeground();
         _foregroundTimer.Start();
 
-        // Occasional short walk along the bottom of the screen.
-        _walkTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(45) };
+        // Roaming nudges (v0.0.9): every few seconds ask Core whether the
+        // pet may roam; the window then executes a full curved trip across
+        // the work area with a look-around pause. Interval varies so the
+        // rhythm never feels metronomic.
+        _walkTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
         _walkTimer.Tick += (_, _) =>
         {
-            if (_pet.Settings.MovementEnabled && _lockOverlay is null &&
-                !IsDragging && VisualState != PetVisualState.Sleepy &&
-                _pet.Condition != PetCondition.Dead)
+            _walkTimer.Interval = TimeSpan.FromSeconds(5 + _random.Next(9));
+            if (RoamingAllowed)
                 ReactionRequested?.Invoke(PetReaction.Walk);
         };
         _walkTimer.Start();
@@ -468,61 +480,101 @@ public sealed partial class PetViewModel : ObservableObject
         var launch = FindGameLaunch();
         if (launch is null)
         {
-            Say("msg.gameMissing");
+            // Never a vague dead end: say exactly where Godot was
+            // expected and offer to pick the file by hand (saved for
+            // next time).
+            var expected = GameLocator.ExpectedGodotFolder(
+                AppContext.BaseDirectory, Environment.CurrentDirectory, File.Exists);
+            Say("msg.gameMissing", new Dictionary<string, string>
+                { ["path"] = expected });
+            var pick = _dialogs.Confirm(
+                Loc.Format("msg.gameMissingTitle"),
+                Loc.Format("msg.gameMissingDetail",
+                    new Dictionary<string, string> { ["path"] = expected }));
+            if (pick && PickAndSaveGodot()) OpenGame();
             return;
         }
         try
         {
-            Process.Start(new ProcessStartInfo(launch.Value.Exe, launch.Value.Args)
+            var process = Process.Start(new ProcessStartInfo(launch.Exe, launch.Args)
             {
                 UseShellExecute = false,
-                WorkingDirectory = Path.GetDirectoryName(launch.Value.Exe) ?? "",
+                WorkingDirectory = Path.GetDirectoryName(launch.Exe) ?? "",
             });
+            if (process is null)
+                throw new InvalidOperationException(
+                    Loc.Format("msg.gameLaunchNoProcess"));
             Say(_pet.State.Location == PetLocation.Home
                 ? "msg.gameOpenedHome" : "msg.gameOpenedOutside");
         }
         catch (Exception ex)
         {
+            // Found but failed to run: show the real error and record it
+            // in history + diary instead of pretending it is missing.
             _logger.LogWarning(ex, "Opening game world failed");
-            Say("msg.gameMissing");
+            _pet.RecordGameLaunchFailed($"{launch.Exe} {launch.Args} — {ex.Message}");
+            Say("msg.gameLaunchFailed",
+                new Dictionary<string, string> { ["error"] = ex.Message });
+            _dialogs.ShowMessage(
+                Loc.Format("msg.gameMissingTitle"),
+                Loc.Format("msg.gameLaunchFailedDetail",
+                    new Dictionary<string, string>
+                    {
+                        ["exe"] = launch.Exe,
+                        ["error"] = ex.Message,
+                    }));
         }
     }
 
-    private (string Exe, string Args)? FindGameLaunch()
+    /// <summary>Menu entry: choose the Godot executable by hand; the path
+    /// is saved in settings and used from then on.</summary>
+    [RelayCommand]
+    private void PickGodot()
     {
-        var configured = _pet.Settings.GameExecutablePath;
-        if (!string.IsNullOrWhiteSpace(configured) && File.Exists(configured))
-            return (configured, GameArgsFor(configured));
+        if (PickAndSaveGodot()) OpenGame();
+    }
 
-        // Exported game next to the desktop app.
-        var beside = Path.Combine(AppContext.BaseDirectory, "LifePetGame.exe");
-        if (File.Exists(beside)) return (beside, "");
-
-        // Development layout: repo/apps/game-godot with a Godot editor exe
-        // dropped in that folder, or an exported LifePetGame.exe there.
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        for (var i = 0; i < 8 && dir is not null; i++, dir = dir.Parent)
+    private bool PickAndSaveGodot()
+    {
+        var picked = _dialogs.PickExecutable(
+            Loc.Format("msg.pickGodotTitle"),
+            Loc.Format("msg.pickGodotFilter"));
+        if (picked is null) return false;
+        if (!GameLocator.IsGameExecutableName(picked))
         {
-            var gameDir = Path.Combine(dir.FullName, "apps", "game-godot");
-            if (!File.Exists(Path.Combine(gameDir, "project.godot"))) continue;
-            var exported = Path.Combine(gameDir, "LifePetGame.exe");
-            if (File.Exists(exported)) return (exported, "");
-            var editor = Directory.EnumerateFiles(gameDir, "Godot*.exe")
-                .FirstOrDefault();
-            if (editor is not null) return (editor, $"--path \"{gameDir}\"");
+            _dialogs.ShowMessage(
+                Loc.Format("msg.gameMissingTitle"),
+                Loc.Format("msg.pickGodotInvalid",
+                    new Dictionary<string, string>
+                        { ["name"] = Path.GetFileName(picked) }));
+            return false;
         }
-        return null;
+        _pet.Settings.GameExecutablePath = picked;
+        _pet.Save();
+        Say("msg.godotSaved",
+            new Dictionary<string, string> { ["path"] = picked });
+        return true;
     }
 
-    private static string GameArgsFor(string exe)
-    {
-        // A Godot editor exe needs the project path; an exported game does not.
-        if (!Path.GetFileName(exe).StartsWith("Godot", StringComparison.OrdinalIgnoreCase))
-            return "";
-        var dir = Path.GetDirectoryName(exe) ?? "";
-        return File.Exists(Path.Combine(dir, "project.godot"))
-            ? $"--path \"{dir}\"" : "";
-    }
+    private GameLaunch? FindGameLaunch() => GameLocator.Find(
+        _pet.Settings.GameExecutablePath,
+        AppContext.BaseDirectory,
+        Environment.CurrentDirectory,
+        File.Exists,
+        folder =>
+        {
+            try
+            {
+                return Directory.Exists(folder)
+                    ? Directory.EnumerateFiles(folder, "Godot*.exe")
+                    : Enumerable.Empty<string>();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Listing Godot executables failed");
+                return Enumerable.Empty<string>();
+            }
+        });
 
     [RelayCommand]
     private async Task TestLock()

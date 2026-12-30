@@ -23,8 +23,15 @@ public partial class PetWindow : Window
     private readonly Queue<PetReaction> _reactions = new();
     private PetReaction _current = PetReaction.None;
     private double _animT;
-    private double _walkFromX, _walkToX, _walkFromY, _walkToY;
-    private readonly Random _random = new();
+    // Roaming (v0.0.9): Core plans each curved trip + look-around pause;
+    // this window only executes the plan and stops the moment Core's
+    // gate closes (drag / lock / sleep / sickness).
+    private readonly RoamPlanner _roamPlanner = new();
+    private RoamPlan? _roamPlan;
+    private PetPoint _roamFrom;
+    private bool _roaming;
+    private bool _roamPausing;
+    private double _roamPauseElapsed;
 
     public PetWindow(PetViewModel viewModel, HotkeyService hotkey)
     {
@@ -174,6 +181,7 @@ public partial class PetWindow : Window
             _viewModel.WhistleCommand.Execute(null);
             return;
         }
+        CancelRoam();
         _viewModel.IsDragging = true;
         try { DragMove(); }
         finally { _viewModel.IsDragging = false; }
@@ -181,15 +189,55 @@ public partial class PetWindow : Window
     }
 
     // ------------------------------------------------------------ movement
-    // Short walks along the work area, jumps/hops/shakes via BobTransform.
-    // Movement pauses while dragging or while a lock overlay is up (the
-    // view model only requests reactions then for real activity).
+    // Roaming trips planned by Core (curved path across the whole work
+    // area, variable speed, optional hop, look-around pause), plus
+    // jumps/hops/shakes via BobTransform. Roaming stops immediately when
+    // Core's gate closes: dragging, lock overlay, sleepy, sick, at home.
 
     private void EnqueueReaction(PetReaction reaction)
     {
         if (reaction == PetReaction.None || _viewModel.IsDragging) return;
+        if (reaction == PetReaction.Walk)
+        {
+            if (_roaming || !_viewModel.RoamingAllowed) return;
+            if (_current == PetReaction.None) { StartRoam(); return; }
+            // Another reaction is playing: queue one trip behind it.
+            if (!_reactions.Contains(PetReaction.Walk) && _reactions.Count < 4)
+                _reactions.Enqueue(reaction);
+            return;
+        }
         if (_reactions.Count < 4) _reactions.Enqueue(reaction);
         if (!_animTimer.IsEnabled) StartNextReaction();
+    }
+
+    private void StartRoam()
+    {
+        var area = SystemParameters.WorkArea;
+        _roamFrom = new PetPoint(Left, Top);
+        _roamPlan = _roamPlanner.NextPlan(
+            _roamFrom,
+            new PetRect(area.Left, area.Top, area.Width, area.Height),
+            Width, Height);
+        _roaming = true;
+        _roamPausing = false;
+        _roamPauseElapsed = 0;
+        _current = PetReaction.Walk;
+        _animT = 0;
+        FlipTransform.ScaleX = RoamPlanner.FacingAt(_roamFrom, _roamPlan, 0);
+        _animTimer.Start();
+    }
+
+    private void CancelRoam()
+    {
+        _roaming = false;
+        _roamPausing = false;
+        _roamPlan = null;
+        if (_current == PetReaction.Walk)
+        {
+            _current = PetReaction.None;
+            BobTransform.Y = 0;
+            StartNextReaction();
+        }
     }
 
     private void StartNextReaction()
@@ -205,18 +253,10 @@ public partial class PetWindow : Window
         _animT = 0;
         if (_current == PetReaction.Walk)
         {
-            var area = SystemParameters.WorkArea;
-            _walkFromX = Left;
-            _walkFromY = Top;
-            var distance = 120 + _random.Next(160);
-            var direction = _random.Next(2) == 0 ? -1 : 1;
-            if (Left + direction * distance < area.Left + 8) direction = 1;
-            if (Left + direction * distance > area.Right - Width - 8)
-                direction = -1;
-            _walkToX = Math.Clamp(Left + direction * distance,
-                area.Left + 8, area.Right - Width - 8);
-            _walkToY = area.Bottom - Height - 12; // stroll along the bottom
-            FlipTransform.ScaleX = direction;
+            if (_viewModel.RoamingAllowed) { StartRoam(); return; }
+            _current = PetReaction.None;
+            StartNextReaction();
+            return;
         }
         if (_current == PetReaction.PawPress)
             _viewModel.PawVisible = true;
@@ -231,13 +271,49 @@ public partial class PetWindow : Window
         {
             case PetReaction.Walk:
             {
-                const double duration = 2.4;
-                var t = Math.Min(1, _animT / duration);
-                var ease = t * t * (3 - 2 * t);
-                Left = _walkFromX + (_walkToX - _walkFromX) * ease;
-                Top = _walkFromY + (_walkToY - _walkFromY) * ease;
-                BobTransform.Y = -Math.Abs(Math.Sin(_animT * 10)) * 4;
-                done = t >= 1;
+                if (_roamPlan is null || !_viewModel.RoamingAllowed)
+                {
+                    CancelRoam(); // gate closed mid-trip: stop where we are
+                    ClampToWorkArea();
+                    return;
+                }
+                if (!_roamPausing)
+                {
+                    var t = Math.Min(1, _animT / _roamPlan.DurationSeconds);
+                    var pos = RoamPlanner.Sample(_roamFrom, _roamPlan, t);
+                    Left = pos.X;
+                    Top = pos.Y;
+                    FlipTransform.ScaleX =
+                        RoamPlanner.FacingAt(_roamFrom, _roamPlan, t);
+                    BobTransform.Y = -Math.Abs(Math.Sin(_animT * 10)) * 4
+                        - Math.Sin(t * Math.PI) * _roamPlan.HopHeight;
+                    if (t >= 1)
+                    {
+                        // Arrived: pause and look around before next trip.
+                        _roamPausing = true;
+                        _roamPauseElapsed = 0;
+                        BobTransform.Y = 0;
+                        FlipTransform.ScaleX = _roamPlan.LookDirection;
+                    }
+                }
+                else
+                {
+                    _roamPauseElapsed += 0.016;
+                    var pause = _roamPlan.PauseSeconds;
+                    // Look one way, then the other, then settle.
+                    FlipTransform.ScaleX = _roamPauseElapsed < pause / 3
+                        ? _roamPlan.LookDirection
+                        : _roamPauseElapsed < pause * 2 / 3
+                            ? -_roamPlan.LookDirection
+                            : _roamPlan.LookDirection;
+                    done = _roamPauseElapsed >= pause;
+                    if (done)
+                    {
+                        _roaming = false;
+                        _roamPausing = false;
+                        _roamPlan = null;
+                    }
+                }
                 break;
             }
             case PetReaction.Jump:

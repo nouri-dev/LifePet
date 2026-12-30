@@ -46,6 +46,9 @@ public interface IPetService
     void RecordLockStarted(string appName, LockKind kind);
     void RecordLockEnded(string appName, LockKind kind, UnlockTrigger trigger);
     void RecordMischief(MischiefAction action, string detail);
+    /// <summary>Game world could not be launched: recorded in history and
+    /// the diary with the exact error, so the failure is never silent.</summary>
+    void RecordGameLaunchFailed(string detail);
     /// <summary>Switches the selected character pack (animal or
     /// non-animal). Core validates and preserves every stat.</summary>
     void SelectCharacter(string characterId);
@@ -234,6 +237,18 @@ public sealed class PetService : IPetService
             { ["action"] = action.ToString(), ["detail"] = detail });
         FlushDiary();
         Save();
+    }
+
+    public void RecordGameLaunchFailed(string detail)
+    {
+        RecordHistory("game.launchFailed", "diary.gameLaunchFailed.title",
+            new Dictionary<string, string> { ["detail"] = detail });
+        var now = DateTimeOffset.Now;
+        var markdown =
+            $"## {now:yyyy-MM-dd HH:mm} — {_loc.Format("diary.gameLaunchFailed.title")}\n\n" +
+            $"{_loc.Format("diary.gameLaunchFailed.text", new Dictionary<string, string> { ["name"] = State.Name, ["detail"] = detail })}\n\n";
+        try { DiaryWriter.Append(DiaryPath, markdown, _loc.Format("diary.header")); }
+        catch (Exception ex) { _logger.LogWarning(ex, "Writing diary failed"); }
     }
 
     public void SelectCharacter(string characterId)

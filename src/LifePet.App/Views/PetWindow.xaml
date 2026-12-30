@@ -24,6 +24,7 @@
                     <MenuItem Header="{Binding Loc[menu.lockTest]}" Command="{Binding TestLockCommand}" />
                     <Separator />
                     <MenuItem Header="{Binding Loc[menu.openGame]}" Command="{Binding OpenGameCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.pickGodot]}" Command="{Binding PickGodotCommand}" />
                     <MenuItem Header="{Binding Loc[menu.openDiary]}" Command="{Binding OpenDiaryCommand}" />
                     <MenuItem Header="{Binding Loc[menu.exportHistory]}" Command="{Binding ExportHistoryCommand}" />
                     <MenuItem Header="{Binding Loc[menu.characterCards]}" Click="CharacterCards_Click" />
@@ -78,6 +79,7 @@
                         <MenuItem Header="{Binding Loc[menu.lockTest]}" Command="{Binding TestLockCommand}" />
                         <Separator />
                         <MenuItem Header="{Binding Loc[menu.openGame]}" Command="{Binding OpenGameCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.pickGodot]}" Command="{Binding PickGodotCommand}" />
                         <MenuItem Header="{Binding Loc[menu.openDiary]}" Command="{Binding OpenDiaryCommand}" />
                         <MenuItem Header="{Binding Loc[menu.exportHistory]}" Command="{Binding ExportHistoryCommand}" />
                         <MenuItem Header="{Binding Loc[menu.characterCards]}" Click="CharacterCards_Click" />
