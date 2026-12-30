@@ -150,6 +150,42 @@ func _init() -> void:
 	_check(pet_script.lux_texture("rig/no-such-layer.png") == null,
 		"missing texture degrades to null, no crash")
 
+	# Themed homes + ambient life (v0.2.0): four distinct homes,
+	# ambient spots are display-only (no rule methods appear).
+	for theme_func in ["_draw_lux_home", "_draw_pixel_home",
+			"_draw_bolt_home", "_draw_ember_home"]:
+		_check(main_source.contains(theme_func),
+			"themed home exists: " + theme_func)
+	_check(main_source.contains("AMBIENT_SPOTS")
+		and main_source.contains("ambient.lux.reading"),
+		"ambient home spots defined")
+	_check(not main_source.contains("func _apply_ambient_effect"),
+		"ambient activity computes no rules")
+	_check(main_source.contains("_home_texture")
+		and main_source.contains("assets/homes/%s-home.png"),
+		"painted home backgrounds load from disk")
+	_check(main_source.contains("_draw_lux_props")
+		and main_source.contains("assets/props/%s.png"),
+		"Blender virtual-pen props layer into Lux home")
+	for home_file in ["lux-home.png", "pixel-home.png",
+			"bolt-home.png", "ember-home.png"]:
+		_check(FileAccess.file_exists(
+			"res://assets/homes/" + home_file),
+			"painted home file exists: " + home_file)
+	for prop_file in ["lux-skull.png", "lux-cauldron.png"]:
+		_check(FileAccess.file_exists(
+			"res://assets/props/" + prop_file),
+			"virtual-pen prop file exists: " + prop_file)
+	var fa: Dictionary = JSON.parse_string(
+		FileAccess.get_file_as_string("res://i18n/fa.json"))
+	var en: Dictionary = JSON.parse_string(
+		FileAccess.get_file_as_string("res://i18n/en.json"))
+	_check(fa.size() == en.size(), "game i18n parity")
+	for key in ["home.lux.name", "ambient.lux.throne",
+			"character.bolt.greeting", "character.lux.stage.egg",
+			"game.hungerHint"]:
+		_check(fa.has(key) and en.has(key), "i18n key both languages: " + key)
+
 	if _failures == 0:
 		print("LIFEPET_CONTRACT_TEST_PASS")
 		quit(0)

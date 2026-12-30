@@ -272,7 +272,9 @@ public sealed class PetEngine
         {
             State.EvolutionStage = stage;
             AddDiary(now, "diary.evolution.title", "diary.evolution.text",
-                Args(("name", State.Name), ("stage", StageKey(stage)),
+                Args(("name", State.Name),
+                     ("stage", CharacterRegistry.Find(State.CharacterId)
+                         .EvolutionStageNameKeys[(int)stage]),
                      ("level", State.Level.ToString())));
         }
     }

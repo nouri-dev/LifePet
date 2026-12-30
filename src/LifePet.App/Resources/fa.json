@@ -159,7 +159,7 @@
   "stage.egg": "تخم",
   "stage.legend": "افسانه‌ای",
   "stage.teen": "نوجوان",
-  "stats.detail": "سلامتی {health} · گرسنگی {hunger} · خوشحالی {happiness} · انرژی {energy}",
+  "stats.detail": "سلامتی {health} · گرسنگی {hunger} (بیشتر=گرسنه‌تر) · خوشحالی {happiness} · انرژی {energy}",
   "stats.line": "لول {level} · {stage} · {condition} · تجربه {xp}",
   "tray.tooltip": "LifePet — حیوان دسکتاپی تو",
   "menu.character": "انتخاب کاراکتر",
@@ -324,5 +324,9 @@
   "shop.item.star-rug.name": "فرش ستاره‌ای",
   "shop.item.star-rug.description": "تزئین خانه؛ ستاره‌ها روی فرش می‌درخشن.",
   "shop.item.plant-pot.name": "گلدان",
-  "shop.item.plant-pot.description": "تزئین خانه؛ یه گیاه سبز تازه."
+  "shop.item.plant-pot.description": "تزئین خانه؛ یه گیاه سبز تازه.",
+  "character.pixel.greeting": "سلام! من پیکسلم 🐾",
+  "character.lux.greeting": "سلام. من لوکسم، جادوگر ستاره‌ای. ✨",
+  "character.bolt.greeting": "سلام! من بولتم. سیستم آماده‌ست. 🤖",
+  "character.ember.greeting": "سلام سلام! من اخگرم! 🦊"
 }

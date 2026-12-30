@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LifePet.Core;
@@ -55,6 +56,18 @@ public partial class PetWindow : Window
                 or nameof(PetViewModel.PawVisible)
                 or nameof(PetViewModel.SparklesVisible))
                 RebuildCharacterArt();
+            if (e.PropertyName is nameof(PetViewModel.CharacterId))
+            {
+                // Soft fade-in for the new character (no hard cut).
+                PetBody.BeginAnimation(OpacityProperty, new DoubleAnimation(
+                    0.15, 1.0, TimeSpan.FromMilliseconds(450))
+                {
+                    EasingFunction = new QuadraticEase
+                    {
+                        EasingMode = EasingMode.EaseOut,
+                    },
+                });
+            }
             if (e.PropertyName is nameof(PetViewModel.CharacterId)
                 or nameof(PetViewModel.FlowDirection))
             {

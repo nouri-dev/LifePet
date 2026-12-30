@@ -1,6 +1,12 @@
 extends Node2D
 
-## LifePet game world — house + shop + playground (v0.1.0).
+## LifePet game world — themed character homes + shop + playground
+## (v0.2.0). Each character's home tells its own story (Lux: star-mage
+## cave hideout, Pixel: sprout garden, Bolt: tech station, Ember:
+## forest cabin); the theme mapping lives in LifePet.Core character
+## definitions, this shell only draws it. Ambient home activity
+## (reading, napping, charging...) is presentation only and never
+## computes needs/economy rules.
 ## Shop/playground rules (prices, effects, cooldowns, coin earning)
 ## live in LifePet.Core Economy; this shell only displays the catalog
 ## mirror below and sends buy_item / use_item / play intents.
@@ -31,6 +37,24 @@ const SHOP_ITEMS := [
 	["star-rug", 40, "decoration"], ["plant-pot", 35, "decoration"],
 ]
 const PLAY_IDS := ["swing", "slide", "ball"]
+## Ambient home spots per character: [position, bubble key]. Display
+## only; spots avoid the stats panel (bottom-left) and picker.
+const AMBIENT_SPOTS := {
+	"lux": [[Vector2(720, 452), "ambient.lux.reading"],
+		[Vector2(392, 446), "ambient.lux.throne"],
+		[Vector2(470, 500), "ambient.lux.skull"],
+		[Vector2(900, 460), "ambient.lux.potion"]],
+	"pixel": [[Vector2(430, 460), "ambient.pixel.sun"],
+		[Vector2(440, 500), "ambient.pixel.basket"],
+		[Vector2(760, 490), "ambient.pixel.flowers"]],
+	"bolt": [[Vector2(420, 470), "ambient.bolt.charge"],
+		[Vector2(620, 460), "ambient.bolt.screen"],
+		[Vector2(780, 500), "ambient.bolt.robot"]],
+	"ember": [[Vector2(440, 500), "ambient.ember.bed"],
+		[Vector2(770, 490), "ambient.ember.food"],
+		[Vector2(650, 460), "ambient.ember.window"]],
+}
+const STAGE_IDS := ["egg", "baby", "teen", "adult", "legend"]
 const SHOP_ORIGIN := Vector2(196, 168)
 const CARD := Vector2(212, 196)
 
@@ -60,6 +84,18 @@ var play_buttons: Dictionary = {}
 var _ball_pos := Vector2(920, 612)
 var _swing_angle := 0.0
 
+var bubble_panel: Panel
+var bubble_label: Label
+var stage_label: Label
+var stat_name_labels: Dictionary = {}
+var fade_rect: ColorRect
+var _status_override_until := 0.0
+var _ambient_timer := 3.0
+var _ambient_generation := 0
+var _ambient_tween: Tween
+var _ambient_index := -1
+var _last_character := ""
+var _home_textures: Dictionary = {}
 var _animating := false
 var _poll_timer := 0.0
 var _pending_intent_id := ""
@@ -105,6 +141,10 @@ func _process(delta: float) -> void:
 	if view == "playground" and _swing_angle != 0.0:
 		pet.position = Vector2(330 + sin(_swing_angle) * 150.0,
 			452 - (1.0 - cos(_swing_angle)) * 60.0)
+	_ambient_tick(delta)
+	if bubble_panel.visible and is_instance_valid(pet):
+		bubble_panel.position = pet.position + Vector2(-110, -318)
+		bubble_label.position = bubble_panel.position + Vector2(14, 8)
 	_poll_timer += delta
 	if _poll_timer >= 0.5 and not _animating:
 		_poll_timer = 0.0
@@ -180,6 +220,16 @@ func _build_ui() -> void:
 	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+	# Character speech bubble (personality reaction) — separate from
+	# the status pill (system notification) so they never duplicate.
+	bubble_panel = _panel(layer, Rect2(478, 106, 220, 52),
+		Color(1, 1, 1, 0.95), 16)
+	bubble_label = _label(layer, Vector2(492, 114), 16, Color(0.12, 0.16, 0.12))
+	bubble_label.size = Vector2(192, 40)
+	bubble_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bubble_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	bubble_panel.visible = false
+	bubble_label.visible = false
 	_build_stats_panel(layer)
 	_build_picker(layer)
 	# Navigation: house / shop / playground + coin balance.
@@ -198,24 +248,32 @@ func _build_ui() -> void:
 		play_buttons[id] = _button(layer, Vector2(play_x, 648),
 			Vector2(150, 44), func() -> void: _on_play(id))
 		play_x += 162.0
+	# Soft fade overlay for character/home transitions.
+	fade_rect = ColorRect.new()
+	fade_rect.color = Color(0.05, 0.05, 0.10, 0.0)
+	fade_rect.size = Vector2(W, H)
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(fade_rect)
 	_apply_texts()
 
 
 func _build_stats_panel(layer: Node) -> void:
-	_panel(layer, Rect2(14, 548, 330, 158), Color(0.07, 0.11, 0.09, 0.88), 16)
-	level_label = _label(layer, Vector2(34, 558), 20, Color(1, 0.90, 0.55))
+	_panel(layer, Rect2(14, 540, 330, 166), Color(0.07, 0.11, 0.09, 0.88), 16)
+	level_label = _label(layer, Vector2(34, 550), 20, Color(1, 0.90, 0.55))
+	stage_label = _label(layer, Vector2(150, 554), 15, Color(0.85, 0.92, 0.85))
 	var rows := [
 		["Health", "game.statsHealth", Color(0.35, 0.85, 0.45)],
 		["Hunger", "game.statsHunger", Color(0.98, 0.65, 0.30)],
 		["Happiness", "game.statsHappiness", Color(0.98, 0.55, 0.70)],
 		["Energy", "game.statsEnergy", Color(0.40, 0.75, 0.98)],
 	]
-	var y := 592.0
+	var y := 588.0
 	for row in rows:
 		var name_label := _label(layer, Vector2(34, y - 4), 16, Color(0.88, 0.94, 0.88))
 		name_label.name = "stat_name_" + row[0]
 		name_label.set_meta("key", row[1])
 		name_label.add_to_group("stat_names")
+		stat_name_labels[row[0]] = name_label
 		var bar := ProgressBar.new()
 		bar.position = Vector2(132, y)
 		bar.size = Vector2(150, 13)
@@ -273,14 +331,14 @@ func _button(parent: Node, pos: Vector2, size: Vector2, on_press: Callable) -> B
 	button.add_theme_font_size_override("font_size", 15)
 	button.add_theme_color_override("font_color", Color.WHITE)
 	button.add_theme_color_override("font_hover_color", Color.WHITE)
-	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.45))
+	button.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.82))
 	for state_name in ["normal", "hover", "pressed", "disabled"]:
 		var style := StyleBoxFlat.new()
 		style.bg_color = {
 			"normal": Color(0.16, 0.42, 0.24),
 			"hover": Color(0.22, 0.55, 0.30),
 			"pressed": Color(0.12, 0.34, 0.19),
-			"disabled": Color(0.16, 0.42, 0.24, 0.45),
+			"disabled": Color(0.09, 0.15, 0.11, 0.92),
 		}[state_name]
 		style.corner_radius_top_left = 11
 		style.corner_radius_top_right = 11
@@ -321,6 +379,7 @@ func _build_shop_cards(layer: Node) -> void:
 
 
 func _set_view(v: String) -> void:
+	_cancel_ambient()
 	view = v
 	if not _animating and store.loaded and store.location() == "Home":
 		pet.position = PET_HOME if v == "house" else \
@@ -341,6 +400,10 @@ func _apply_texts() -> void:
 	# Stat row names live on the canvas layer; find them by meta key.
 	for node in get_tree().get_nodes_in_group("stat_names"):
 		node.text = t(str(node.get_meta("key")))
+	# Hunger: higher number = hungrier; say so on the label itself.
+	if stat_name_labels.has("Hunger"):
+		stat_name_labels["Hunger"].text = t("game.statsHunger") + " ↑"
+		stat_name_labels["Hunger"].tooltip_text = t("game.hungerHint")
 	nav_buttons["house"].text = "🏠 " + t("game.navHome")
 	nav_buttons["shop"].text = "🛍 " + t("game.navShop")
 	nav_buttons["playground"].text = "🎠 " + t("game.navPlayground")
@@ -371,6 +434,10 @@ func _refresh() -> void:
 			pet.position = PET_HOME
 	note_label.text = "" if loc == "Home" or view != "house" \
 		else t("game.emptyNote")
+	# Door note fully cleared/hidden once the pet is home again —
+	# no stale faded label left on the door after the animation.
+	note_label.visible = note_label.text != ""
+	note_label.modulate = Color(1, 1, 1, 1)
 	coin_label.text = "🪙 " + t("game.coins").replace(
 		"{coins}", str(int(s.get("Coins", 0))))
 	hint_label.visible = view != "house"
@@ -387,9 +454,25 @@ func _refresh() -> void:
 		("🎠 " + t("game.playgroundTitle")) if view == "playground" else \
 		"🏠 " + t("game.title").replace(
 			"{name}", _character_name(store.character_id()))
-	if status_label.text == "" or status_label.text == t("game.noState"):
+	# Status pill = system notification / presence. Intent results
+	# override it briefly, then it returns to the clear presence
+	# text (home / desktop / sleeping on an app).
+	if _time >= _status_override_until:
 		status_label.text = t("game.atHome") if loc == "Home" else \
 			t("game.sleepingOnApp") if loc == "SleepingOnApp" else t("game.outside")
+	# Character/home transition: soft fade when the character (and
+	# therefore the home theme) changes under us.
+	var character_now: String = store.character_id()
+	if _last_character != "" and character_now != _last_character \
+			and view == "house" and not _animating:
+		_fade_transition()
+	_last_character = character_now
+	# Evolution stage name comes from the character's own definition
+	# (Lux: dormant star lantern, Bolt: dormant core...), never a
+	# generic "egg" for everyone.
+	var stage_index := clampi(int(s.get("EvolutionStage", 0)), 0, 4)
+	stage_label.text = t("character.%s.stage.%s" % [
+		character_now, STAGE_IDS[stage_index]])
 	level_label.text = "⭐ " + t("game.level").replace(
 		"{level}", str(int(s.get("Level", 1))))
 	for key in stat_bars:
@@ -464,6 +547,7 @@ func _on_play(id: String) -> void:
 func _send_intent(type: String, extra: Dictionary = {}) -> void:
 	if _animating or not store.loaded or _pending_intent_id != "":
 		return
+	_cancel_ambient()
 	var id: String = store.append_intent(type, extra)
 	if id == "":
 		status_label.text = t("game.noState")
@@ -471,6 +555,7 @@ func _send_intent(type: String, extra: Dictionary = {}) -> void:
 	_pending_intent_id = id
 	status_label.text = t("game.intentWaiting") if type == "whistle_home" \
 		else t("game.intentWaitingGeneric")
+	_status_override_until = _time + 30.0
 	_refresh()
 
 
@@ -486,10 +571,14 @@ func _check_intent_result() -> void:
 		return
 	_pending_intent_id = ""
 	var type := str(result.get("Type", ""))
+	# Notification goes to the status pill only; the bubble is the
+	# character's own reaction, never a copy of the notification.
 	status_label.text = t(str(result.get("ReasonKey", "")))
+	_status_override_until = _time + 4.0
 	if type == "select_character" and bool(result.get("Accepted", false)):
 		status_label.text = t("game.character.selected") + " " + \
 			_character_name(store.character_id())
+		_show_bubble(t("character.%s.greeting" % store.character_id()), 3.2)
 		_animate_swap()
 		return
 	if not bool(result.get("Accepted", false)):
@@ -499,6 +588,9 @@ func _check_intent_result() -> void:
 		_animate_play(str(result.get("ActivityId", "")))
 		return
 	if type in ["buy_item", "use_item"]:
+		_show_bubble(t(str(result.get("ReasonKey", ""))), 2.6)
+		status_label.text = t("game.atHome")
+		_status_override_until = _time + 4.0
 		pet.play_jump()
 		_refresh()
 		return
@@ -542,8 +634,27 @@ func _animate_play(activity: String) -> void:
 	_refresh()
 
 
+func _fade_transition() -> void:
+	var tween := create_tween()
+	tween.tween_property(fade_rect, "color:a", 0.55, 0.22)
+	tween.tween_property(fade_rect, "color:a", 0.0, 0.38)
+
+
+func _show_bubble(text: String, seconds: float) -> void:
+	bubble_label.text = text
+	bubble_panel.visible = true
+	bubble_label.visible = true
+	var generation := _ambient_generation
+	await get_tree().create_timer(seconds).timeout
+	if generation == _ambient_generation:
+		bubble_panel.visible = false
+		bubble_label.visible = false
+
+
 func _animate_swap() -> void:
-	# Little hop so the new character introduces itself.
+	# Soft fade + little hop so the new character introduces itself
+	# in its own home.
+	_fade_transition()
 	_animating = true
 	pet.visible = store.location() == "Home"
 	var base_y := pet.position.y
@@ -589,6 +700,8 @@ func _animate_leave() -> void:
 	pet.walking = false
 	pet.back_view = false
 	pet.visible = false
+	bubble_panel.visible = false
+	bubble_label.visible = false
 	_animating = false
 	_refresh()
 
@@ -609,21 +722,29 @@ func _draw() -> void:
 	if view == "playground":
 		_draw_playground()
 		return
-	_draw_room_shell()
-	_draw_window_light()
-	_draw_window(Vector2(252, 142), Vector2(268, 238))
-	_draw_picture(Vector2(566, 150), 0)
-	_draw_picture(Vector2(566, 292), 1)
-	_draw_bookshelf(Vector2(706, 196))
-	_draw_door()
-	_draw_bed(Vector2(104, 448))
-	_draw_rug()
-	_draw_bowl(Vector2(428, 636))
-	_draw_plant(Vector2(896, 514))
-	_draw_lamp(Vector2(640, 70))
-	_draw_side_decor()
+	var character: String = store.character_id() if store.loaded else "pixel"
+	# Painted home background (image-generated, hand-painted style
+	# matching Lux's sprite) with animated light/particle overlays
+	# and the character + decorations layered on top in Godot.
+	# The vector themed homes remain as a fallback if the painted
+	# file is missing, so a partial clone still renders a home.
+	var background := _home_texture(character)
+	if background != null:
+		draw_texture_rect(background, Rect2(0, 0, W, H), false)
+		_draw_home_overlays(character)
+	else:
+		match character:
+			"lux":
+				_draw_lux_home()
+			"bolt":
+				_draw_bolt_home()
+			"ember":
+				_draw_ember_home()
+			_:
+				_draw_pixel_home()
+	if character == "lux" and background != null:
+		_draw_lux_props()
 	_draw_owned_decorations()
-	_draw_dust()
 
 
 func _poly(points: Array, color: Color) -> void:
@@ -1238,3 +1359,676 @@ func _draw_playground() -> void:
 	_poly([Vector2(884, 344), Vector2(1032, 552), Vector2(1050, 580),
 		Vector2(986, 580), Vector2(868, 392)], Color(0.98, 0.74, 0.42))
 	_ball(_ball_pos, 27.0)
+
+# ------------------------------------------------- themed homes (0.2.0)
+# Each home tells its character's story. All vector, cartoon style
+# matching the characters; original designs in each character's own
+# palette. Bought decorations are drawn afterwards in every home.
+
+func _ambient_allowed() -> bool:
+	if view != "house" or _animating or _pending_intent_id != "":
+		return false
+	if not store.loaded or store.location() != "Home":
+		return false
+	# No ambient wandering while sick/critical/dead/sleepy.
+	return pet.mood in ["happy", "hungry"]
+
+
+func _cancel_ambient() -> void:
+	_ambient_generation += 1
+	if _ambient_tween != null and _ambient_tween.is_valid():
+		_ambient_tween.kill()
+	if is_instance_valid(pet):
+		pet.walking = false
+	bubble_panel.visible = false
+	bubble_label.visible = false
+	_ambient_timer = randf_range(6.0, 12.0)
+
+
+## Ambient life: every few seconds the pet walks to a themed spot in
+## its home and does a small activity with a short bubble line.
+## Presentation only — no needs/economy rules are computed here.
+func _ambient_tick(delta: float) -> void:
+	if not _ambient_allowed():
+		if bubble_panel.visible and _pending_intent_id == "":
+			_cancel_ambient()
+		return
+	_ambient_timer -= delta
+	if _ambient_timer > 0.0:
+		return
+	_ambient_timer = randf_range(9.0, 16.0)
+	var spots: Array = AMBIENT_SPOTS.get(store.character_id(), [])
+	if spots.is_empty():
+		return
+	_ambient_index = (_ambient_index + 1 + randi() % maxi(spots.size() - 1, 1)) \
+		% spots.size()
+	var spot: Array = spots[_ambient_index]
+	var target: Vector2 = spot[0]
+	var generation := _ambient_generation
+	pet.walking = true
+	pet.facing = 1.0 if target.x >= pet.position.x else -1.0
+	_ambient_tween = create_tween()
+	_ambient_tween.tween_property(pet, "position", target, 1.6) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await _ambient_tween.finished
+	if generation != _ambient_generation or not _ambient_allowed():
+		return
+	pet.walking = false
+	pet.facing = 1.0
+	_show_bubble(t(str(spot[1])), 3.6)
+
+
+func _candle(pos: Vector2, scale_factor := 1.0) -> void:
+	var flicker := 0.85 + 0.15 * sin(_time * 11.0 + pos.x)
+	draw_circle(pos + Vector2(0, -34) * scale_factor,
+		26.0 * scale_factor, Color(1.0, 0.80, 0.45, 0.20 * flicker))
+	draw_rect(Rect2(pos + Vector2(-7, -26) * scale_factor,
+		Vector2(14, 26) * scale_factor), Color(0.96, 0.92, 0.82))
+	draw_rect(Rect2(pos + Vector2(-7, -26) * scale_factor,
+		Vector2(5, 26) * scale_factor), Color(1, 1, 1, 0.5))
+	_ellipse(pos + Vector2(0, -36) * scale_factor,
+		Vector2(6, 11) * scale_factor * flicker, Color(1.0, 0.72, 0.30))
+	_ellipse(pos + Vector2(0, -34) * scale_factor,
+		Vector2(3, 6) * scale_factor, Color(1.0, 0.94, 0.70))
+
+
+func _torch(pos: Vector2) -> void:
+	var flicker := 0.85 + 0.15 * sin(_time * 13.0 + pos.y)
+	draw_circle(pos, 54.0, Color(1.0, 0.70, 0.35, 0.16 * flicker))
+	draw_line(pos + Vector2(0, 16), pos + Vector2(0, 58),
+		Color(0.35, 0.24, 0.16), 8.0)
+	_poly([pos + Vector2(-13, 18), pos + Vector2(13, 18),
+		pos + Vector2(7, 34), pos + Vector2(-7, 34)], Color(0.30, 0.22, 0.18))
+	_ellipse(pos + Vector2(0, -6), Vector2(13, 24) * flicker,
+		Color(0.98, 0.55, 0.22))
+	_ellipse(pos + Vector2(0, -2), Vector2(8, 16) * flicker,
+		Color(1.0, 0.80, 0.38))
+	_ellipse(pos + Vector2(0, 2), Vector2(4, 9), Color(1.0, 0.95, 0.75))
+
+
+func _skull(pos: Vector2, scale_factor := 1.0) -> void:
+	var bone := Color(0.93, 0.90, 0.82)
+	var shade := Color(0.78, 0.74, 0.65)
+	_ellipse(pos, Vector2(26, 24) * scale_factor, bone)
+	_ellipse(pos + Vector2(-8, -8) * scale_factor,
+		Vector2(14, 11) * scale_factor, Color(1, 1, 1, 0.55))
+	draw_rect(Rect2(pos + Vector2(-15, 14) * scale_factor,
+		Vector2(30, 15) * scale_factor), shade)
+	for dx in [-10.0, 0.0, 10.0]:
+		draw_line(pos + Vector2(dx, 16) * scale_factor,
+			pos + Vector2(dx, 28) * scale_factor, Color(0.45, 0.42, 0.36), 2.4)
+	draw_circle(pos + Vector2(-11, 2) * scale_factor, 7.5 * scale_factor,
+		Color(0.16, 0.10, 0.24))
+	draw_circle(pos + Vector2(11, 2) * scale_factor, 7.5 * scale_factor,
+		Color(0.16, 0.10, 0.24))
+	# Faint star-magic glow in the eye sockets.
+	var glow := 0.35 + 0.2 * sin(_time * 2.4 + pos.x)
+	draw_circle(pos + Vector2(-11, 2) * scale_factor, 2.6 * scale_factor,
+		Color(0.35, 0.95, 0.90, glow))
+	draw_circle(pos + Vector2(11, 2) * scale_factor, 2.6 * scale_factor,
+		Color(0.35, 0.95, 0.90, glow))
+	_poly([pos + Vector2(0, 6) * scale_factor, pos + Vector2(-5, 15) * scale_factor,
+		pos + Vector2(5, 15) * scale_factor], Color(0.30, 0.26, 0.30))
+
+
+func _bone(pos: Vector2, angle: float) -> void:
+	var dir := Vector2(cos(angle), sin(angle))
+	var side := Vector2(-dir.y, dir.x)
+	draw_line(pos - dir * 26, pos + dir * 26, Color(0.90, 0.87, 0.78), 9.0, true)
+	for end_sign in [-1.0, 1.0]:
+		var end: Vector2 = pos + dir * 28.0 * end_sign
+		draw_circle(end + side * 6, 8, Color(0.93, 0.90, 0.82))
+		draw_circle(end - side * 6, 8, Color(0.93, 0.90, 0.82))
+
+
+func _cobweb(corner: Vector2, dir_x: float, dir_y: float) -> void:
+	var col := Color(1, 1, 1, 0.35)
+	for i in range(5):
+		var a := float(i) / 4.0 * PI / 2.0
+		draw_line(corner, corner + Vector2(cos(a) * dir_x, sin(a) * dir_y) * 92.0,
+			col, 1.6)
+	for ring in range(1, 4):
+		var r := ring * 28.0
+		var prev := corner + Vector2(dir_x * r, 0)
+		for i in range(1, 6):
+			var a := float(i) / 5.0 * PI / 2.0
+			var point := corner + Vector2(cos(a) * dir_x, sin(a) * dir_y) * r \
+				* (0.92 + 0.08 * sin(a * 3.0))
+			draw_line(prev, point, col, 1.4)
+			prev = point
+
+
+func _magic_particles(area: Rect2, color: Color, count := 30) -> void:
+	for i in range(count):
+		var seed := float(i * 53 % 100) / 100.0
+		var x := area.position.x + seed * area.size.x \
+			+ sin(_time * 0.5 + float(i) * 1.7) * 16.0
+		var y := area.position.y + fmod(seed * area.size.y * 1.7
+			+ _time * (9.0 + seed * 10.0), area.size.y)
+		var alpha := 0.25 + 0.45 * (0.5 + 0.5 * sin(_time * 2.0 + float(i) * 2.9))
+		if i % 5 == 0:
+			_star(Vector2(x, y), 5.0, Color(color, alpha))
+		else:
+			draw_circle(Vector2(x, y), 2.2, Color(color, alpha))
+
+
+func _draw_lux_home() -> void:
+	# Star-mage cave hideout: violet/teal stone, throne, spell
+	# library, potion table, skulls, candles, glowing pool.
+	draw_rect(Rect2(0, 0, W, H), Color(0.13, 0.09, 0.24))
+	# Cave back wall: layered stone blocks.
+	for row in range(9):
+		for col in range(13):
+			var x := col * 104.0 + (52.0 if row % 2 else 0.0) - 40.0
+			var y := 84.0 + row * 52.0
+			var shade := 0.85 + 0.3 * fmod(float(row * 7 + col * 3), 3.0) / 3.0
+			draw_rect(Rect2(x, y, 98, 46),
+				Color(0.24, 0.17, 0.40) * shade)
+			draw_rect(Rect2(x, y, 98, 5), Color(1, 1, 1, 0.06))
+	# Stalactites + hanging crystals.
+	for i in range(11):
+		var x := 40.0 + i * 118.0
+		var len := 54.0 + fmod(float(i * 37), 70.0)
+		_poly([Vector2(x - 30, 70), Vector2(x + 30, 70), Vector2(x, 70 + len)],
+			Color(0.20, 0.14, 0.34))
+		if i % 3 == 0:
+			var glow := 0.5 + 0.3 * sin(_time * 1.8 + float(i))
+			_poly([Vector2(x, 70 + len), Vector2(x - 9, 70 + len + 22),
+				Vector2(x, 70 + len + 40), Vector2(x + 9, 70 + len + 22)],
+				Color(0.20, 0.85, 0.80, glow))
+	# Stone floor with cracks and a glowing pool.
+	_poly([Vector2(0, FLOOR_Y), Vector2(W, FLOOR_Y), Vector2(W, H), Vector2(0, H)],
+		Color(0.19, 0.14, 0.32))
+	for i in range(9):
+		draw_line(Vector2(i * 150.0, FLOOR_Y), Vector2(i * 150.0 - 70, H),
+			Color(0.12, 0.09, 0.22, 0.9), 3.0)
+	draw_line(Vector2(0, 590), Vector2(W, 578), Color(0.12, 0.09, 0.22, 0.7), 3.0)
+	var pool := Vector2(1086, 648)
+	_ellipse(pool, Vector2(120, 30), Color(0.10, 0.55, 0.55, 0.55))
+	_ellipse(pool, Vector2(96, 22), Color(0.20, 0.85, 0.80, 0.45))
+	_ellipse(pool + Vector2(sin(_time * 1.4) * 18, -4), Vector2(44, 9),
+		Color(0.75, 1.0, 0.95, 0.35))
+	# Broken column.
+	_shadow(Vector2(150, 560), Vector2(58, 13))
+	draw_rect(Rect2(118, 300, 64, 252), Color(0.30, 0.22, 0.46))
+	for i in range(5):
+		draw_line(Vector2(128 + i * 12, 306), Vector2(128 + i * 12, 546),
+			Color(0.22, 0.16, 0.36), 4.0)
+	_poly([Vector2(112, 300), Vector2(188, 300), Vector2(168, 268),
+		Vector2(132, 282)], Color(0.34, 0.26, 0.52))
+	draw_rect(Rect2(106, 540, 88, 22), Color(0.26, 0.19, 0.42))
+	_poly([Vector2(196, 580), Vector2(248, 566), Vector2(258, 592),
+		Vector2(208, 600)], Color(0.28, 0.21, 0.44))
+	# Sovereign throne: stone seat, crescent + star crest, violet drape.
+	var throne := Vector2(318, 512)
+	_shadow(throne + Vector2(0, 34), Vector2(104, 16))
+	_poly([throne + Vector2(-78, 30), throne + Vector2(-78, -190),
+		throne + Vector2(-40, -232), throne + Vector2(40, -232),
+		throne + Vector2(78, -190), throne + Vector2(78, 30)],
+		Color(0.27, 0.19, 0.44))
+	_poly([throne + Vector2(-58, 26), throne + Vector2(-58, -176),
+		throne + Vector2(0, -204), throne + Vector2(58, -176),
+		throne + Vector2(58, 26)], Color(0.38, 0.20, 0.62))
+	for i in range(5):
+		var x := throne.x - 44.0 + i * 22.0
+		draw_line(Vector2(x, throne.y - 180), Vector2(x, throne.y + 20),
+			Color(0.30, 0.15, 0.50, 0.8), 6.0)
+	draw_circle(throne + Vector2(0, -238), 26, Color(0.95, 0.85, 0.45))
+	draw_circle(throne + Vector2(11, -244), 21, Color(0.13, 0.09, 0.24))
+	_star(throne + Vector2(30, -252), 11.0, Color(0.35, 0.95, 0.90))
+	draw_rect(Rect2(throne + Vector2(-84, -34), Vector2(168, 40)),
+		Color(0.32, 0.23, 0.50))
+	draw_rect(Rect2(throne + Vector2(-84, -34), Vector2(168, 12)),
+		Color(0.45, 0.30, 0.68))
+	_skull(throne + Vector2(-92, -52), 0.8)
+	_skull(throne + Vector2(92, -52), 0.8)
+	_candle(throne + Vector2(-104, 30), 1.2)
+	_candle(throne + Vector2(104, 30), 1.2)
+	# Spell library with ladder.
+	_draw_bookshelf(Vector2(588, 212))
+	draw_line(Vector2(756, 520), Vector2(714, 250), Color(0.45, 0.33, 0.22), 8.0)
+	draw_line(Vector2(792, 520), Vector2(750, 250), Color(0.45, 0.33, 0.22), 8.0)
+	for i in range(6):
+		var t := float(i) / 5.0
+		draw_line(Vector2(756, 520).lerp(Vector2(714, 250), t),
+			Vector2(792, 520).lerp(Vector2(750, 250), t),
+			Color(0.55, 0.40, 0.26), 6.0)
+	# Open spell book on a stand.
+	var stand := Vector2(648, 540)
+	draw_line(stand, stand + Vector2(0, -44), Color(0.35, 0.26, 0.40), 8.0)
+	_poly([stand + Vector2(-44, -66), stand + Vector2(0, -54),
+		stand + Vector2(0, -34), stand + Vector2(-44, -46)],
+		Color(0.96, 0.92, 0.82))
+	_poly([stand + Vector2(44, -66), stand + Vector2(0, -54),
+		stand + Vector2(0, -34), stand + Vector2(44, -46)],
+		Color(0.92, 0.87, 0.76))
+	_star(stand + Vector2(-22, -52), 7.0, Color(0.45, 0.25, 0.75))
+	for i in range(3):
+		draw_line(stand + Vector2(8, -58 + i * 7),
+			stand + Vector2(36, -62 + i * 7), Color(0.45, 0.38, 0.30), 2.0)
+	# Potion table: cauldron with green smoke, colored bottles.
+	var table := Vector2(862, 512)
+	_shadow(table + Vector2(0, 36), Vector2(96, 15))
+	draw_rect(Rect2(table + Vector2(-92, -18), Vector2(184, 16)),
+		Color(0.30, 0.22, 0.46))
+	draw_rect(Rect2(table + Vector2(-80, -2), Vector2(16, 40)),
+		Color(0.24, 0.17, 0.38))
+	draw_rect(Rect2(table + Vector2(64, -2), Vector2(16, 40)),
+		Color(0.24, 0.17, 0.38))
+	var cauldron := table + Vector2(-38, -44)
+	for i in range(4):
+		var rise := fmod(_time * 22.0 + i * 26.0, 92.0)
+		_ellipse(cauldron + Vector2(sin(_time * 2.0 + i) * 10, -34 - rise),
+			Vector2(13 + rise * 0.16, 9 + rise * 0.10),
+			Color(0.45, 0.95, 0.55, 0.30 * (1.0 - rise / 92.0)))
+	_ellipse(cauldron, Vector2(42, 34), Color(0.16, 0.13, 0.24))
+	_ellipse(cauldron + Vector2(0, -26), Vector2(38, 12),
+		Color(0.30, 0.85, 0.45))
+	for i in range(5):
+		var bx := cauldron.x - 26.0 + i * 13.0
+		draw_circle(Vector2(bx, cauldron.y - 28 - sin(_time * 3.0 + i) * 3),
+			4.5, Color(0.65, 1.0, 0.70, 0.8))
+	draw_arc(cauldron + Vector2(0, -18), 40, PI, TAU, 28,
+		Color(0.35, 0.30, 0.45), 5.0, true)
+	var bottle_colors := [Color(0.25, 0.85, 0.80), Color(0.75, 0.40, 0.95),
+		Color(0.95, 0.55, 0.35), Color(0.45, 0.95, 0.55)]
+	for i in range(4):
+		var bp := table + Vector2(28 + i * 20, -18)
+		var bh := 30.0 + (i % 2) * 14.0
+		draw_rect(Rect2(bp + Vector2(-7, -bh), Vector2(14, bh)),
+			Color(bottle_colors[i], 0.85))
+		draw_rect(Rect2(bp + Vector2(-3, -bh - 10), Vector2(6, 11)),
+			Color(bottle_colors[i], 0.9))
+		draw_circle(bp + Vector2(0, -bh - 13), 4, Color(0.75, 0.60, 0.40))
+		draw_circle(bp + Vector2(-3, -bh + 8), 3, Color(1, 1, 1, 0.7))
+	# Skulls and bones on the floor (the ambient skull spot).
+	_skull(Vector2(512, 556), 1.15)
+	_bone(Vector2(452, 588), 0.4)
+	_bone(Vector2(566, 596), -0.3)
+	_skull(Vector2(980, 574), 0.75)
+	# Torches, cobwebs, fog, magic dust, door in a stone arch.
+	_torch(Vector2(486, 238))
+	_torch(Vector2(952, 238))
+	_cobweb(Vector2(6, 84), 1.0, 1.0)
+	_cobweb(Vector2(W - 6, 84), -1.0, 1.0)
+	_draw_door()
+	draw_arc(Vector2(DOOR_X, 330), 112, PI, TAU, 40,
+		Color(0.34, 0.26, 0.52), 16.0, true)
+	_star(Vector2(DOOR_X, 196), 13.0, Color(0.35, 0.95, 0.90))
+	for i in range(5):
+		var fog_x := fmod(float(i * 331) + _time * 14.0, W + 260.0) - 130.0
+		_ellipse(Vector2(fog_x, 640 + (i % 3) * 24), Vector2(150, 20),
+			Color(0.75, 0.80, 0.95, 0.07))
+	_magic_particles(Rect2(60, 140, 1160, 430), Color(0.55, 0.95, 0.90), 34)
+	_draw_bowl(Vector2(428, 652))
+
+
+func _draw_pixel_home() -> void:
+	# Sprout garden room: sunny window, grass floor, flowers, basket.
+	_draw_room_shell()
+	_draw_window_light()
+	_draw_window(Vector2(252, 142), Vector2(268, 238))
+	_draw_picture(Vector2(566, 150), 1)
+	_draw_bookshelf(Vector2(706, 196))
+	_draw_door()
+	# Grass rug with flowers instead of the patterned rug.
+	_ellipse(Vector2(622, 632), Vector2(330, 58), Color(0.45, 0.78, 0.42))
+	_ellipse(Vector2(622, 628), Vector2(292, 48), Color(0.55, 0.85, 0.48))
+	for i in range(26):
+		var x := 360.0 + fmod(float(i * 97), 520.0)
+		var y := 606.0 + fmod(float(i * 41), 52.0)
+		draw_line(Vector2(x, y), Vector2(x - 3, y - 12),
+			Color(0.32, 0.68, 0.34), 2.6)
+		if i % 3 == 0:
+			draw_circle(Vector2(x + 7, y - 8), 5,
+				[Color(0.95, 0.50, 0.60), Color(1.0, 0.86, 0.42),
+					Color.WHITE][i % 3])
+			draw_circle(Vector2(x + 7, y - 8), 2, Color(0.95, 0.70, 0.30))
+	# Basket bed with cushion and sprout blanket.
+	var basket := Vector2(300, 540)
+	_shadow(basket + Vector2(0, 34), Vector2(120, 17))
+	_poly([basket + Vector2(-104, -6), basket + Vector2(104, -6),
+		basket + Vector2(82, 38), basket + Vector2(-82, 38)],
+		Color(0.78, 0.58, 0.36))
+	for i in range(7):
+		var x := basket.x - 84.0 + i * 28.0
+		draw_line(Vector2(x, basket.y - 4), Vector2(x - 8, basket.y + 36),
+			Color(0.64, 0.46, 0.28), 5.0)
+	draw_line(basket + Vector2(-104, 14), basket + Vector2(104, 14),
+		Color(0.64, 0.46, 0.28), 5.0)
+	_ellipse(basket + Vector2(0, -8), Vector2(100, 24), Color(0.72, 0.90, 0.58))
+	_ellipse(basket + Vector2(-30, -12), Vector2(52, 18), Color(0.85, 0.96, 0.70))
+	# Big leaf canopy + potted sprouts + watering can.
+	for i in range(6):
+		var angle := -PI / 2 + (float(i) - 2.5) * 0.38
+		var tip := Vector2(150, 470) + Vector2(cos(angle) * 130, sin(angle) * 150)
+		draw_line(Vector2(150, 470), tip, Color(0.30, 0.62, 0.32), 7.0, true)
+		_ellipse(tip, Vector2(44, 20), Color(0.42, 0.78, 0.42))
+	_draw_plant(Vector2(896, 514))
+	_draw_plant(Vector2(540, 560))
+	var can := Vector2(806, 612)
+	draw_rect(Rect2(can + Vector2(-26, -30), Vector2(52, 38)),
+		Color(0.45, 0.72, 0.90))
+	draw_line(can + Vector2(26, -18), can + Vector2(58, -38),
+		Color(0.45, 0.72, 0.90), 9.0, true)
+	draw_arc(can + Vector2(-30, -14), 18, PI * 0.5, PI * 1.5, 20,
+		Color(0.36, 0.60, 0.78), 6.0, true)
+	_draw_bowl(Vector2(428, 652))
+	_draw_lamp(Vector2(640, 70))
+	_draw_dust()
+
+
+func _draw_bolt_home() -> void:
+	# Tech station: blue/white panels, big screen, charging dock,
+	# parts shelf, little robot, circuit lines, status lights.
+	draw_rect(Rect2(0, 0, W, H), Color(0.88, 0.93, 0.98))
+	for i in range(8):
+		draw_rect(Rect2(i * 164.0, 84, 156, 420), Color(0.93, 0.96, 1.0))
+		draw_rect(Rect2(i * 164.0, 84, 156, 420),
+			Color(0.65, 0.78, 0.92, 0.6), false, 3.0)
+	# Circuit traces with glowing nodes.
+	for i in range(7):
+		var y := 150.0 + i * 52.0
+		var x0 := 40.0 + fmod(float(i * 211), 300.0)
+		draw_line(Vector2(x0, y), Vector2(x0 + 150, y),
+			Color(0.35, 0.62, 0.90, 0.55), 3.0)
+		draw_line(Vector2(x0 + 150, y), Vector2(x0 + 150, y + 26),
+			Color(0.35, 0.62, 0.90, 0.55), 3.0)
+		var pulse := 0.5 + 0.5 * sin(_time * 3.0 + float(i) * 1.4)
+		draw_circle(Vector2(x0 + 150, y + 26), 5,
+			Color(0.30, 0.85, 0.95, 0.4 + 0.6 * pulse))
+	# Metal floor with light strips.
+	_poly([Vector2(0, FLOOR_Y), Vector2(W, FLOOR_Y), Vector2(W, H), Vector2(0, H)],
+		Color(0.72, 0.80, 0.90))
+	for i in range(9):
+		draw_line(Vector2(i * 150.0, FLOOR_Y), Vector2(i * 150.0 - 60, H),
+			Color(0.58, 0.68, 0.82), 3.0)
+	draw_line(Vector2(0, 586), Vector2(W, 586), Color(0.35, 0.75, 0.95, 0.7), 4.0)
+	draw_line(Vector2(0, 656), Vector2(W, 656), Color(0.35, 0.75, 0.95, 0.45), 4.0)
+	# Big screen with animated graph + bars.
+	var screen := Rect2(500, 140, 300, 196)
+	_shadow(Vector2(650, 352), Vector2(170, 13))
+	draw_rect(screen.grow(10), Color(0.16, 0.28, 0.42))
+	draw_rect(screen, Color(0.08, 0.18, 0.30))
+	for i in range(5):
+		draw_line(Vector2(screen.position.x + 14, screen.position.y + 34 + i * 36),
+			Vector2(screen.position.x + 286, screen.position.y + 34 + i * 36),
+			Color(0.30, 0.55, 0.75, 0.5), 2.0)
+	var prev := Vector2(screen.position.x + 18, screen.position.y + 130)
+	for i in range(1, 13):
+		var point := Vector2(screen.position.x + 18 + i * 22,
+			screen.position.y + 104 + sin(_time * 2.2 + float(i) * 0.9) * 34.0)
+		draw_line(prev, point, Color(0.40, 0.95, 0.85), 4.0, true)
+		draw_circle(point, 4, Color(0.75, 1.0, 0.95))
+		prev = point
+	for i in range(6):
+		var bh := 26.0 + 30.0 * (0.5 + 0.5 * sin(_time * 1.7 + float(i) * 1.1))
+		draw_rect(Rect2(screen.position.x + 24 + i * 44,
+			screen.position.y + 186 - bh, 26, bh),
+			Color(0.35, 0.70, 0.95, 0.85))
+	# Charging dock: arch, pad, cable, battery indicator.
+	var dock := Vector2(318, 540)
+	_shadow(dock + Vector2(0, 22), Vector2(112, 15))
+	draw_arc(dock + Vector2(0, -6), 104, PI, TAU, 44,
+		Color(0.30, 0.55, 0.85), 20.0, true)
+	draw_arc(dock + Vector2(0, -6), 104, PI, TAU, 44,
+		Color(0.45, 0.90, 0.98, 0.55 + 0.3 * sin(_time * 2.6)), 6.0, true)
+	_ellipse(dock + Vector2(0, 8), Vector2(104, 24), Color(0.55, 0.68, 0.85))
+	_ellipse(dock + Vector2(0, 4), Vector2(84, 18), Color(0.78, 0.88, 0.98))
+	_ellipse(dock + Vector2(0, 2), Vector2(56, 12),
+		Color(0.45, 0.90, 0.98, 0.45 + 0.25 * sin(_time * 3.2)))
+	draw_rect(Rect2(dock + Vector2(-34, -196), Vector2(68, 30)),
+		Color(0.16, 0.28, 0.42))
+	for i in range(4):
+		var lit := fmod(_time * 1.2, 4.0) > float(i)
+		draw_rect(Rect2(dock + Vector2(-27 + i * 15, -189), Vector2(11, 16)),
+			Color(0.45, 0.95, 0.60) if lit else Color(0.35, 0.45, 0.55))
+	# Cable from dock to wall.
+	var cable_prev := dock + Vector2(96, 6)
+	for i in range(1, 9):
+		var point := dock + Vector2(96 + i * 26, 6 + sin(float(i) * 1.2) * 14.0)
+		draw_line(cable_prev, point, Color(0.25, 0.35, 0.50), 6.0, true)
+		cable_prev = point
+	# Parts shelf: boxes, gears, spare antenna.
+	var shelf := Vector2(856, 500)
+	_shadow(shelf + Vector2(0, 44), Vector2(96, 14))
+	for level in range(3):
+		var y := shelf.y - level * 86.0
+		draw_rect(Rect2(shelf.x - 92, y, 184, 12), Color(0.45, 0.62, 0.85))
+		for i in range(3):
+			var bx := shelf.x - 78.0 + i * 58.0
+			draw_rect(Rect2(bx, y - 44, 46, 44),
+				[Color(0.95, 0.75, 0.35), Color(0.45, 0.75, 0.95),
+					Color(0.60, 0.88, 0.60)][(i + level) % 3])
+			draw_rect(Rect2(bx + 6, y - 36, 34, 10), Color(1, 1, 1, 0.55))
+	for side in [-92.0, 80.0]:
+		draw_rect(Rect2(shelf.x + side, shelf.y - 212, 12, 256),
+			Color(0.35, 0.52, 0.75))
+	# Little robot companion.
+	var robot := Vector2(872, 596)
+	_shadow(robot + Vector2(0, 26), Vector2(40, 9))
+	draw_rect(Rect2(robot + Vector2(-30, -52), Vector2(60, 58)),
+		Color(0.85, 0.90, 0.96))
+	draw_rect(Rect2(robot + Vector2(-30, -52), Vector2(60, 58)),
+		Color(0.35, 0.52, 0.75), false, 4.0)
+	draw_rect(Rect2(robot + Vector2(-20, -42), Vector2(40, 30)),
+		Color(0.10, 0.20, 0.34))
+	var blink := 1.0 if fmod(_time, 3.6) < 3.4 else 0.15
+	_ellipse(robot + Vector2(-9, -27), Vector2(5, 7 * blink),
+		Color(0.45, 0.95, 0.98))
+	_ellipse(robot + Vector2(9, -27), Vector2(5, 7 * blink),
+		Color(0.45, 0.95, 0.98))
+	draw_line(robot, robot + Vector2(0, -78), Color(0.35, 0.52, 0.75), 5.0)
+	draw_circle(robot + Vector2(0, -84), 8,
+		Color(1.0, 0.80, 0.30, 0.6 + 0.4 * sin(_time * 4.0)))
+	draw_circle(robot + Vector2(-38, 16), 13, Color(0.35, 0.45, 0.60))
+	draw_circle(robot + Vector2(38, 16), 13, Color(0.35, 0.45, 0.60))
+	# Status light strip + door with metal frame.
+	for i in range(10):
+		var lit := fmod(_time * 2.0 + float(i), 10.0) < 5.0
+		draw_circle(Vector2(120 + i * 42, 118), 7,
+			Color(0.45, 0.95, 0.60) if lit else Color(0.70, 0.78, 0.88))
+	_draw_door()
+	draw_rect(Rect2(DOOR_X - 92, 172, 184, FLOOR_Y - 172),
+		Color(0.45, 0.62, 0.85, 0.85), false, 10.0)
+	_draw_bowl(Vector2(520, 652))
+
+
+func _draw_ember_home() -> void:
+	# Forest cabin: log walls, tree trunk through the room, window
+	# to the forest, soft basket bed, food basket, plants.
+	draw_rect(Rect2(0, 0, W, H), Color(0.55, 0.38, 0.24))
+	for row in range(11):
+		var y := 78.0 + row * 44.0
+		var shade := 0.9 + 0.18 * fmod(float(row * 3), 3.0) / 3.0
+		draw_rect(Rect2(0, y, W, 40), Color(0.62, 0.43, 0.27) * shade)
+		draw_line(Vector2(0, y + 40), Vector2(W, y + 40),
+			Color(0.42, 0.28, 0.17), 4.0)
+		for i in range(6):
+			var x := fmod(float(row * 197 + i * 263), W)
+			_ellipse(Vector2(x, y + 20), Vector2(13, 7),
+				Color(0.50, 0.34, 0.21, 0.7))
+	# Wooden plank floor.
+	_poly([Vector2(0, FLOOR_Y), Vector2(W, FLOOR_Y), Vector2(W, H), Vector2(0, H)],
+		Color(0.52, 0.36, 0.22))
+	for i in range(11):
+		draw_line(Vector2(i * 128.0, FLOOR_Y), Vector2(i * 128.0 - 56, H),
+			Color(0.40, 0.27, 0.16), 3.4)
+	# Tree trunk growing through the cabin + branches and leaves.
+	var trunk_x := 168.0
+	_poly([Vector2(trunk_x - 52, H), Vector2(trunk_x - 34, 120),
+		Vector2(trunk_x + 34, 120), Vector2(trunk_x + 56, H)],
+		Color(0.45, 0.31, 0.20))
+	for i in range(5):
+		var x := trunk_x - 30.0 + i * 15.0
+		draw_line(Vector2(x, 140), Vector2(x + 8, H - 30),
+			Color(0.36, 0.24, 0.15, 0.8), 4.0)
+	for branch in [Vector2(-150, -70), Vector2(150, -86), Vector2(40, -130)]:
+		var start := Vector2(trunk_x, 210)
+		draw_line(start, start + branch, Color(0.45, 0.31, 0.20), 17.0, true)
+		for offset in [Vector2(0, 0), Vector2(-44, 18), Vector2(44, 14)]:
+			draw_circle(start + branch + offset, 46, Color(0.34, 0.62, 0.32))
+			draw_circle(start + branch + offset + Vector2(-13, -13), 27,
+				Color(0.44, 0.74, 0.40))
+	# Round window to the forest.
+	var win := Vector2(600, 262)
+	draw_circle(win, 104, Color(0.72, 0.88, 0.94))
+	draw_circle(win + Vector2(46, -44), 24, Color(1.0, 0.90, 0.50))
+	for i in range(5):
+		var tx := win.x - 84.0 + i * 42.0
+		_poly([Vector2(tx, win.y + 84), Vector2(tx + 22, win.y - 30 - (i % 3) * 22),
+			Vector2(tx + 44, win.y + 84)], Color(0.30, 0.58, 0.34))
+	_ellipse(win + Vector2(0, 82), Vector2(104, 30), Color(0.45, 0.74, 0.42))
+	draw_arc(win, 104, 0, TAU, 56, Color(0.42, 0.29, 0.18), 15.0, true)
+	draw_line(win + Vector2(-104, 0), win + Vector2(104, 0),
+		Color(0.42, 0.29, 0.18), 8.0)
+	draw_line(win + Vector2(0, -104), win + Vector2(0, 104),
+		Color(0.42, 0.29, 0.18), 8.0)
+	# Soft basket bed with blanket.
+	var bed := Vector2(408, 548)
+	_shadow(bed + Vector2(0, 36), Vector2(128, 18))
+	_poly([bed + Vector2(-116, -8), bed + Vector2(116, -8),
+		bed + Vector2(92, 42), bed + Vector2(-92, 42)],
+		Color(0.72, 0.50, 0.30))
+	for i in range(8):
+		var x := bed.x - 96.0 + i * 27.0
+		draw_line(Vector2(x, bed.y - 6), Vector2(x - 9, bed.y + 40),
+			Color(0.58, 0.39, 0.23), 5.0)
+	_ellipse(bed + Vector2(0, -12), Vector2(110, 28), Color(0.96, 0.80, 0.62))
+	_ellipse(bed + Vector2(24, -16), Vector2(72, 22), Color(0.90, 0.55, 0.34))
+	for i in range(5):
+		draw_circle(bed + Vector2(-16 + i * 22, -20 + (i % 2) * 8), 5,
+			Color(1.0, 0.90, 0.70, 0.8))
+	# Food basket with apples and bread.
+	var food := Vector2(812, 566)
+	_shadow(food + Vector2(0, 34), Vector2(84, 14))
+	_poly([food + Vector2(-76, -16), food + Vector2(76, -16),
+		food + Vector2(58, 36), food + Vector2(-58, 36)],
+		Color(0.78, 0.58, 0.36))
+	for i in range(6):
+		var x := food.x - 60.0 + i * 24.0
+		draw_line(Vector2(x, food.y - 14), Vector2(x - 7, food.y + 34),
+			Color(0.64, 0.46, 0.28), 5.0)
+	draw_arc(food + Vector2(0, -16), 62, PI, TAU, 32,
+		Color(0.64, 0.46, 0.28), 7.0, true)
+	for offset in [Vector2(-38, -26), Vector2(-8, -34), Vector2(24, -28)]:
+		draw_circle(food + offset, 17, Color(0.86, 0.32, 0.30))
+		_ellipse(food + offset + Vector2(8, -16), Vector2(10, 6),
+			Color(0.42, 0.74, 0.40))
+	_ellipse(food + Vector2(52, -24), Vector2(26, 15), Color(0.88, 0.66, 0.40))
+	# Plants, hanging herbs, warm lantern, rug of leaves.
+	_draw_plant(Vector2(920, 520))
+	_draw_plant(Vector2(262, 580))
+	for i in range(4):
+		var hx := 760.0 + i * 54.0
+		draw_line(Vector2(hx, 96), Vector2(hx, 140), Color(0.45, 0.34, 0.22), 3.0)
+		for j in range(5):
+			var angle := PI / 2 + (float(j) - 2.0) * 0.4
+			var tip := Vector2(hx, 142) + Vector2(cos(angle) * 30, sin(angle) * 44)
+			draw_line(Vector2(hx, 142), tip, Color(0.36, 0.64, 0.34), 4.0, true)
+			_ellipse(tip, Vector2(11, 7), Color(0.46, 0.76, 0.42))
+	_ellipse(Vector2(622, 644), Vector2(250, 42), Color(0.66, 0.42, 0.26))
+	_ellipse(Vector2(622, 642), Vector2(214, 34), Color(0.78, 0.54, 0.34))
+	for i in range(11):
+		var x := 452.0 + i * 34.0
+		_ellipse(Vector2(x, 640 + (8.0 if i % 2 else -6.0)), Vector2(13, 7),
+			Color(0.50, 0.72, 0.36, 0.85))
+	_candle(Vector2(700, 560), 1.3)
+	_draw_door()
+	_draw_bowl(Vector2(560, 664))
+	_magic_particles(Rect2(80, 150, 1120, 380), Color(1.0, 0.90, 0.60), 16)
+
+
+## Painted home background loaded straight from disk (no editor
+## import cache, same lesson as the Lux sprites). Cached per
+## character; missing file returns null and the vector home draws.
+func _home_texture(character: String) -> Texture2D:
+	return _asset_texture("home:" + character,
+		"res://assets/homes/%s-home.png" % character)
+
+
+## Blender-rendered props (tools/virtual_pen) layered into the
+## painted home; same direct-from-disk loading, no import cache.
+func _prop_texture(prop: String) -> Texture2D:
+	return _asset_texture("prop:" + prop,
+		"res://assets/props/%s.png" % prop)
+
+
+func _asset_texture(key: String, res_path: String) -> Texture2D:
+	if _home_textures.has(key):
+		return _home_textures[key]
+	var path := ProjectSettings.globalize_path(res_path)
+	var texture: Texture2D = null
+	if FileAccess.file_exists(path):
+		var image := Image.load_from_file(path)
+		if image != null:
+			image.generate_mipmaps()
+			texture = ImageTexture.create_from_image(image)
+	if texture == null:
+		push_warning("LifePet: painted asset missing: " + path)
+	_home_textures[key] = texture
+	return texture
+
+
+## Foreground Blender props in Lux's hideout: the virtual-pen skull
+## on its pedestal corner and the bubbling cauldron, bobbing gently.
+## Presentation only; the pet and UI draw above them.
+func _draw_lux_props() -> void:
+	var skull := _prop_texture("lux-skull")
+	if skull != null:
+		var bob := sin(_time * 1.6) * 3.0
+		draw_texture_rect(skull, Rect2(358, 472 + bob, 142, 142), false)
+	var cauldron := _prop_texture("lux-cauldron")
+	if cauldron != null:
+		var bob2 := sin(_time * 2.1 + 1.3) * 2.0
+		draw_texture_rect(cauldron, Rect2(878, 448 + bob2, 158, 158), false)
+
+
+## Living light over the painted homes: flickering glows, drifting
+## particles and fog, so the painted room breathes instead of
+## sitting as a static picture behind the character.
+func _draw_home_overlays(character: String) -> void:
+	match character:
+		"lux":
+			for glow_pos in [Vector2(268, 252), Vector2(1052, 292),
+					Vector2(1150, 268), Vector2(1018, 386)]:
+				var flicker := 0.8 + 0.2 * sin(_time * 11.0 + glow_pos.x)
+				draw_circle(glow_pos, 46.0,
+					Color(1.0, 0.78, 0.42, 0.13 * flicker))
+			# Cauldron smoke + pool shimmer.
+			for i in range(4):
+				var rise := fmod(_time * 20.0 + i * 24.0, 84.0)
+				_ellipse(Vector2(884 + sin(_time * 2.0 + i) * 9, 330 - rise),
+					Vector2(12 + rise * 0.15, 8 + rise * 0.09),
+					Color(0.45, 0.95, 0.55, 0.26 * (1.0 - rise / 84.0)))
+			_ellipse(Vector2(1010 + sin(_time * 1.4) * 22, 612),
+				Vector2(90, 16), Color(0.75, 1.0, 0.95, 0.16))
+			for i in range(5):
+				var fog_x := fmod(float(i * 331) + _time * 14.0, W + 260.0) - 130.0
+				_ellipse(Vector2(fog_x, 636 + (i % 3) * 24), Vector2(150, 20),
+					Color(0.75, 0.80, 0.95, 0.07))
+			_magic_particles(Rect2(60, 130, 1160, 430),
+				Color(0.55, 0.95, 0.90), 34)
+		"pixel":
+			_poly([Vector2(120, 380), Vector2(420, 380), Vector2(660, 660),
+				Vector2(330, 690)], Color(1.0, 0.92, 0.60, 0.13))
+			_draw_dust()
+			_magic_particles(Rect2(80, 160, 1120, 400),
+				Color(1.0, 0.92, 0.55), 14)
+		"bolt":
+			for i in range(8):
+				var pulse := 0.5 + 0.5 * sin(_time * 3.0 + float(i) * 1.4)
+				draw_circle(Vector2(90 + i * 138, 128), 16.0,
+					Color(0.40, 0.90, 0.98, 0.10 + 0.14 * pulse))
+			_ellipse(Vector2(180, 540), Vector2(110, 22),
+				Color(0.45, 0.90, 0.98, 0.10 + 0.06 * sin(_time * 3.2)))
+			_magic_particles(Rect2(80, 150, 1120, 380),
+				Color(0.55, 0.90, 0.98), 12)
+		"ember":
+			for glow_pos in [Vector2(84, 548), Vector2(1024, 352),
+					Vector2(1196, 316), Vector2(826, 470)]:
+				var flicker := 0.8 + 0.2 * sin(_time * 10.0 + glow_pos.y)
+				draw_circle(glow_pos, 42.0,
+					Color(1.0, 0.76, 0.40, 0.12 * flicker))
+			_magic_particles(Rect2(80, 150, 1120, 380),
+				Color(1.0, 0.90, 0.60), 16)

@@ -292,4 +292,26 @@ public class CharacterFirstRunTests
         foreach (var other in CharacterRegistry.All.Where(c => c.Id != "lux"))
             Assert.Empty(other.SpriteFrames); // vector fallback packs
     }
+
+    [Fact]
+    public void EveryCharacter_HasItsOwnDistinctHomeTheme()
+    {
+        // v0.2.0: each home tells its character's story; no two
+        // characters share a theme (not a recolor of one room).
+        Assert.Equal(
+            CharacterRegistry.All.Count,
+            CharacterRegistry.All.Select(c => c.HomeThemeId).Distinct().Count());
+        foreach (var c in CharacterRegistry.All)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(c.HomeThemeId));
+            Assert.Equal($"home.{c.Id}.name", c.HomeNameKey);
+            Assert.True(c.AmbientActivityKeys.Count >= 2,
+                $"{c.Id} needs at least two ambient home activities");
+            Assert.All(c.AmbientActivityKeys, key =>
+                Assert.StartsWith($"ambient.{c.Id}.", key));
+        }
+        Assert.Equal("star-mage-hideout",
+            CharacterRegistry.Find("lux").HomeThemeId);
+        Assert.Equal(4, CharacterRegistry.Find("lux").AmbientActivityKeys.Count);
+    }
 }

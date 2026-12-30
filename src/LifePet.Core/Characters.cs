@@ -57,6 +57,23 @@ public sealed record CharacterDefinition(
     /// idle/walk animation is part-based, or null.</summary>
     public string? RigPath { get; init; }
 
+    /// <summary>Home theme id the game shell renders for this
+    /// character (v0.2.0). Data only: the shell draws the themed
+    /// home, Core owns which theme belongs to which character.
+    /// Every character has a distinct home that tells its story,
+    /// not a recolor of one room.</summary>
+    public string HomeThemeId { get; init; } = "";
+
+    /// <summary>Localization key of the home's display name.</summary>
+    public string HomeNameKey { get; init; } = "";
+
+    /// <summary>Localization keys of ambient home activities
+    /// (reading, napping by the throne, charging...). Presentation
+    /// flavor only: ambient activity never changes needs/economy,
+    /// so shells may animate it without asking Core.</summary>
+    public IReadOnlyList<string> AmbientActivityKeys { get; init; } =
+        Array.Empty<string>();
+
     /// <summary>Display name for the pet state in the given language.</summary>
     public string DefaultName(string language) =>
         language == "en" ? DefaultNameEn : DefaultNameFa;
@@ -91,7 +108,16 @@ public static class CharacterRegistry
             EthicsKey: "character.pixel.ethics",
             PenaltyFlavorKey: "character.pixel.penalty",
             MischiefFlavorKey: "character.pixel.mischief",
-            SpeechFlavorKey: "character.pixel.speech"),
+            SpeechFlavorKey: "character.pixel.speech")
+        {
+            HomeThemeId = "sprout-garden",
+            HomeNameKey = "home.pixel.name",
+            AmbientActivityKeys = new[]
+            {
+                "ambient.pixel.sun", "ambient.pixel.basket",
+                "ambient.pixel.flowers",
+            },
+        },
         new CharacterDefinition(
             Id: "lux",
             Kind: CharacterKind.NonAnimal,
@@ -120,6 +146,13 @@ public static class CharacterRegistry
                 "assets/characters/lux/whistle-run.png", "assets/characters/lux/back.png",
             },
             RigPath = "assets/characters/lux/rig.json",
+            HomeThemeId = "star-mage-hideout",
+            HomeNameKey = "home.lux.name",
+            AmbientActivityKeys = new[]
+            {
+                "ambient.lux.reading", "ambient.lux.throne",
+                "ambient.lux.skull", "ambient.lux.potion",
+            },
         },
         new CharacterDefinition(
             Id: "bolt",
@@ -136,7 +169,16 @@ public static class CharacterRegistry
             EthicsKey: "character.bolt.ethics",
             PenaltyFlavorKey: "character.bolt.penalty",
             MischiefFlavorKey: "character.bolt.mischief",
-            SpeechFlavorKey: "character.bolt.speech"),
+            SpeechFlavorKey: "character.bolt.speech")
+        {
+            HomeThemeId = "tech-station",
+            HomeNameKey = "home.bolt.name",
+            AmbientActivityKeys = new[]
+            {
+                "ambient.bolt.charge", "ambient.bolt.screen",
+                "ambient.bolt.robot",
+            },
+        },
         new CharacterDefinition(
             Id: "ember",
             Kind: CharacterKind.Animal,
@@ -152,7 +194,16 @@ public static class CharacterRegistry
             EthicsKey: "character.ember.ethics",
             PenaltyFlavorKey: "character.ember.penalty",
             MischiefFlavorKey: "character.ember.mischief",
-            SpeechFlavorKey: "character.ember.speech"),
+            SpeechFlavorKey: "character.ember.speech")
+        {
+            HomeThemeId = "forest-cabin",
+            HomeNameKey = "home.ember.name",
+            AmbientActivityKeys = new[]
+            {
+                "ambient.ember.bed", "ambient.ember.food",
+                "ambient.ember.window",
+            },
+        },
     };
 
     private static string[] StageKeys(string id) => new[]

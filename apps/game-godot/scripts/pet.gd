@@ -403,9 +403,18 @@ func _bob() -> float:
 
 
 func _draw() -> void:
-	# Contact shadow (soft, layered).
-	_ellipse(Vector2(90, 191), Vector2(56, 10), Color(0, 0, 0, 0.10))
-	_ellipse(Vector2(90, 190), Vector2(44, 8), Color(0, 0, 0, 0.16))
+	# Contact shadow: same soft layered ellipse under every
+	# character (sprite rig and vector packs alike).
+	_ellipse(Vector2(90, 193), Vector2(62, 11), Color(0, 0, 0, 0.12))
+	_ellipse(Vector2(90, 192), Vector2(48, 9), Color(0, 0, 0, 0.18))
+	_ellipse(Vector2(90, 191), Vector2(34, 7), Color(0, 0, 0, 0.20))
+	if character_id == "ember":
+		# Light halo separates Ember's orange fur from the wooden
+		# cabin background.
+		_ellipse(Vector2(90, 108), Vector2(84, 92),
+			Color(1.0, 0.94, 0.82, 0.20))
+		_ellipse(Vector2(90, 108), Vector2(72, 80),
+			Color(1.0, 0.94, 0.82, 0.14))
 	match character_id:
 		"lux":
 			pass # painted sprite rig / pose sprite (child nodes)

@@ -261,8 +261,10 @@ public sealed class PetService : IPetService
         RecordHistory("character.selected", "game.character.selected",
             new Dictionary<string, string> { ["character"] = definition.Id });
         Save();
-        Message?.Invoke("msg.characterSelected",
-            new Dictionary<string, string> { ["name"] = _data.State.Name });
+        // Bubble = the character's own greeting (personality
+        // reaction), not a system notification repeated as speech.
+        Message?.Invoke($"character.{definition.Id}.greeting",
+            new Dictionary<string, string>());
         StateChanged?.Invoke();
     }
 

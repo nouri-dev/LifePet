@@ -41,6 +41,9 @@ public sealed partial class PetViewModel : ObservableObject
     private TimeSpan _lastIdleTime = TimeSpan.Zero;
     private DateTimeOffset _awakeUntil = DateTimeOffset.MinValue;
     private readonly Random _random = new();
+    private PetLocation _previousLocation = PetLocation.OutsideDesktop;
+    private DateTimeOffset _hideBodyUntil = DateTimeOffset.MinValue;
+    private DispatcherTimer? _bodyRevealTimer;
 
     /// <summary>Window animates these body reactions (walk/jump/shake...).</summary>
     public event Action<PetReaction>? ReactionRequested;
@@ -742,23 +745,52 @@ public sealed partial class PetViewModel : ObservableObject
     private void Refresh()
     {
         var state = _pet.State;
-        IsAtHome = !LocationRules.IsDesktopBodyVisible(state.Location);
+        // Leaving the house: the game world animates the pet walking
+        // out of the door for ~1.6s after Core flips the location.
+        // Keep the desktop body hidden until that finishes so there
+        // are never two copies of the pet on screen at once.
+        if (_previousLocation == PetLocation.Home &&
+            state.Location == PetLocation.OutsideDesktop)
+        {
+            _hideBodyUntil = DateTimeOffset.Now.AddSeconds(1.7);
+            _bodyRevealTimer?.Stop();
+            _bodyRevealTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(1.75),
+            };
+            _bodyRevealTimer.Tick += (_, _) =>
+            {
+                _bodyRevealTimer?.Stop();
+                Refresh();
+            };
+            _bodyRevealTimer.Start();
+        }
+        _previousLocation = state.Location;
+        IsAtHome = !LocationRules.IsDesktopBodyVisible(state.Location) ||
+            DateTimeOffset.Now < _hideBodyUntil;
         CharacterId = CharacterRegistry.Selected(state).Id;
         var condition = _pet.Condition;
         ConditionValue = condition;
         StatsLine = Loc.Format("stats.line", new Dictionary<string, string>
         {
             ["level"] = state.Level.ToString(),
-            ["stage"] = PetEngine.StageKey(state.EvolutionStage),
+            // Stage name from the character's own definition
+            // (dormant star lantern / dormant core...), never a
+            // generic "egg" label for every character.
+            ["stage"] = CharacterRegistry.Selected(state)
+                .EvolutionStageNameKeys[(int)state.EvolutionStage],
             ["condition"] = "condition." + condition.ToString().ToLowerInvariant(),
             ["xp"] = state.Xp.ToString(),
         });
         StatsDetail = Loc.Format("stats.detail", new Dictionary<string, string>
         {
-            ["health"] = state.Health.ToString("0"),
-            ["hunger"] = state.Hunger.ToString("0"),
-            ["happiness"] = state.Happiness.ToString("0"),
-            ["energy"] = state.Energy.ToString("0"),
+            // One source, one number everywhere: truncate exactly
+            // like the game shell's int(value) so desktop and house
+            // never show different happiness/energy values.
+            ["health"] = ((int)state.Health).ToString(),
+            ["hunger"] = ((int)state.Hunger).ToString(),
+            ["happiness"] = ((int)state.Happiness).ToString(),
+            ["energy"] = ((int)state.Energy).ToString(),
         });
         BodyBrush = new SolidColorBrush(condition switch
         {

@@ -159,7 +159,7 @@
   "stage.egg": "Egg",
   "stage.legend": "Legend",
   "stage.teen": "Teen",
-  "stats.detail": "Health {health} · Hunger {hunger} · Happiness {happiness} · Energy {energy}",
+  "stats.detail": "Health {health} · Hunger {hunger} (higher = hungrier) · Happiness {happiness} · Energy {energy}",
   "stats.line": "Level {level} · {stage} · {condition} · XP {xp}",
   "tray.tooltip": "LifePet — your desktop pet",
   "menu.character": "Choose character",
@@ -324,5 +324,9 @@
   "shop.item.star-rug.name": "Star rug",
   "shop.item.star-rug.description": "House decoration; stars shine on the rug.",
   "shop.item.plant-pot.name": "Plant pot",
-  "shop.item.plant-pot.description": "House decoration; a fresh green plant."
+  "shop.item.plant-pot.description": "House decoration; a fresh green plant.",
+  "character.pixel.greeting": "Hi! I'm Pixel 🐾",
+  "character.lux.greeting": "Greetings. I am Lux, the star-mage. ✨",
+  "character.bolt.greeting": "Hello! I'm Bolt. Systems ready. 🤖",
+  "character.ember.greeting": "Hi hi! I'm Ember! 🦊"
 }
