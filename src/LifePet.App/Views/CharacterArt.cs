@@ -15,9 +15,10 @@ namespace LifePet.App.Views;
 /// with eased pendulum keyframes (lantern swing + float, hat lag,
 /// robe sway/skew, arm counter-swing),
 /// plus pose sprites for work/sleep/happy/hungry/sick/critical/dead.
-/// Other packs are vector-drawn for now (fallback technology); adding a
-/// character = sprite pack or one more Draw method here and in the
-/// Godot pet.gd; see docs/characters-fa.md.
+/// Pixel/Bolt/Ember use the same painted technology since v0.3.0:
+/// 12 pose frames plus a layered idle rig (tail/body/feet/arms/
+/// head/accessory) animated around rig.json pivots. Vector drawing
+/// remains only as a missing-asset fallback; see docs/characters-fa.md.
 /// Canvas is 180x200, ground line at y=188, center x=90.
 /// </summary>
 public static class CharacterArt
@@ -36,9 +37,15 @@ public static class CharacterArt
         switch (CharacterRegistry.Find(characterId).Id)
         {
             case "lux": DrawLuxSprite(canvas, mood); break;
-            case "bolt": DrawBolt(canvas, mood); break;
-            case "ember": DrawEmber(canvas, mood); break;
-            default: DrawPixel(canvas, mood); break;
+            case "bolt":
+                DrawSpritePack(canvas, "bolt", mood,
+                    () => DrawBolt(canvas, mood)); break;
+            case "ember":
+                DrawSpritePack(canvas, "ember", mood,
+                    () => DrawEmber(canvas, mood)); break;
+            default:
+                DrawSpritePack(canvas, "pixel", mood,
+                    () => DrawPixel(canvas, mood)); break;
         }
         if (sparkles && CharacterRegistry.Find(characterId).Id == "lux")
             DrawSparkles(canvas);
@@ -363,6 +370,143 @@ public static class CharacterArt
             Add(c, layer);
         }
     }
+
+    // ------------------------------------------- Pixel/Bolt/Ember rig
+    // Layered painted rigs cut from each character's idle frame
+    // (tools/asset_pipeline/extract_character_sheets.py). Pivots are
+    // the rig.json values; animation mirrors the Godot shell: tail/
+    // hover sway, breathing body, counter-swinging arms, head tilt,
+    // accessory lag (sprout / antenna orb / leaf scarf).
+
+    private static readonly Dictionary<string, BitmapImage?> SpriteCache = new();
+
+    private static BitmapImage? SpriteImage(string character, string relative)
+    {
+        var key = character + "/" + relative;
+        if (SpriteCache.TryGetValue(key, out var cached)) return cached;
+        BitmapImage? image;
+        try
+        {
+            var folder = char.ToUpperInvariant(character[0]) + character[1..];
+            image = new BitmapImage();
+            image.BeginInit();
+            image.UriSource = new Uri(
+                $"pack://application:,,,/LifePet.App;component/Assets/Characters/{folder}/{relative}",
+                UriKind.Absolute);
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.EndInit();
+            image.Freeze();
+        }
+        catch
+        {
+            image = null; // missing asset -> vector fallback
+        }
+        SpriteCache[key] = image;
+        return image;
+    }
+
+    private static Image? SpriteLayer(string character, string relative)
+    {
+        var source = SpriteImage(character, relative);
+        if (source is null) return null;
+        var image = new Image
+        {
+            Source = source,
+            Opacity = 1,
+            Visibility = Visibility.Visible,
+            Width = 512 * SpriteScale,
+            Height = 512 * SpriteScale,
+            Stretch = Stretch.Fill,
+        };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        Canvas.SetLeft(image, SpriteX);
+        Canvas.SetTop(image, SpriteY);
+        return image;
+    }
+
+    private static readonly Dictionary<string,
+        (string File, double Px, double Py, double Degrees, double Seconds,
+         double Phase, double FloatPx, double Skew)[]> RigLayers = new()
+    {
+        ["pixel"] = new[]
+        {
+            ("Rig/tail.png", 335.0, 445.0, 6.0, 1.5, 0.4, 0.0, 0.0),
+            ("Rig/body.png", 256.0, 492.0, 1.1, 1.6, 0.0, 0.0, 0.8),
+            ("Rig/feet.png", 232.0, 458.0, 1.6, 0.85, 0.2, 0.0, 0.0),
+            ("Rig/arm-left.png", 168.0, 318.0, 7.0, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 312.0, 318.0, 7.0, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/head.png", 225.0, 292.0, 2.2, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/accessory.png", 230.0, 122.0, 5.0, 1.4, 0.7, 1.6, 0.0),
+        },
+        ["bolt"] = new[]
+        {
+            ("Rig/tail.png", 256.0, 458.0, 2.4, 1.8, 0.3, 2.2, 0.0),
+            ("Rig/body.png", 256.0, 492.0, 1.0, 1.7, 0.0, 1.4, 0.6),
+            ("Rig/feet.png", 256.0, 452.0, 2.0, 1.8, 0.6, 2.2, 0.0),
+            ("Rig/arm-left.png", 172.0, 335.0, 7.0, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 342.0, 335.0, 7.0, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/head.png", 256.0, 318.0, 2.0, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/accessory.png", 256.0, 120.0, 4.0, 1.5, 0.7, 1.8, 0.0),
+        },
+        ["ember"] = new[]
+        {
+            ("Rig/tail.png", 350.0, 420.0, 6.0, 1.5, 0.4, 0.0, 0.0),
+            ("Rig/body.png", 256.0, 492.0, 1.1, 1.6, 0.0, 0.0, 0.8),
+            ("Rig/feet.png", 248.0, 458.0, 1.6, 0.85, 0.2, 0.0, 0.0),
+            ("Rig/arm-left.png", 178.0, 365.0, 6.0, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 292.0, 365.0, 6.0, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/head.png", 232.0, 305.0, 2.2, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/accessory.png", 238.0, 318.0, 2.4, 1.6, 0.7, 0.0, 0.0),
+        },
+    };
+
+    private static void DrawSpritePack(
+        Canvas c, string character, Mood m, Action fallback)
+    {
+        string? pose = m.Dead ? "dead.png"
+            : m.Condition == PetCondition.Critical ? "critical.png"
+            : m.Condition == PetCondition.Sick ? "sick.png"
+            : m.Hungry ? "hungry.png"
+            : m.Sleepy ? "sleep.png"
+            : m.Working ? "work.png"
+            : null;
+        if (pose is not null)
+        {
+            var poseImage = SpriteLayer(character, pose);
+            if (poseImage is not null)
+            {
+                if (m.Sleepy) Bob(poseImage, 2, 2.6);
+                else if (m.Working) Bob(poseImage, 1.2, 0.28);
+                Add(c, poseImage);
+                return;
+            }
+            fallback();
+            return;
+        }
+        // All-or-nothing layers, same rule as Lux (v0.0.10 lesson).
+        var resolved = new List<(Image Layer, double Px, double Py,
+            double Degrees, double Seconds, double Phase,
+            double FloatPx, double Skew)>();
+        foreach (var spec in RigLayers[character])
+        {
+            var layer = SpriteLayer(character, spec.File);
+            if (layer is null)
+            {
+                fallback();
+                return;
+            }
+            resolved.Add((layer, spec.Px, spec.Py, spec.Degrees,
+                spec.Seconds, spec.Phase, spec.FloatPx, spec.Skew));
+        }
+        foreach (var (layer, px, py, degrees, seconds, phase, floatPx, skew)
+                 in resolved)
+        {
+            SwayAround(layer, Pivot(px, py), degrees, seconds, phase,
+                floatPx, skew);
+            Add(c, layer);
+        }
+    }
+
 
     // --------------------------------------------------- Lux (vector)
     // Original LifePet design: friendly white skull with a thin gold

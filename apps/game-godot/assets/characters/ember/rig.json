@@ -1,0 +1,62 @@
+{
+  "canvas": 512,
+  "baseline": 492,
+  "layers": [
+    {
+      "name": "tail",
+      "file": "rig/tail.png",
+      "pivot": [
+        350,
+        420
+      ]
+    },
+    {
+      "name": "body",
+      "file": "rig/body.png",
+      "pivot": [
+        256,
+        492
+      ]
+    },
+    {
+      "name": "feet",
+      "file": "rig/feet.png",
+      "pivot": [
+        248,
+        458
+      ]
+    },
+    {
+      "name": "arm-left",
+      "file": "rig/arm-left.png",
+      "pivot": [
+        178,
+        365
+      ]
+    },
+    {
+      "name": "arm-right",
+      "file": "rig/arm-right.png",
+      "pivot": [
+        292,
+        365
+      ]
+    },
+    {
+      "name": "head",
+      "file": "rig/head.png",
+      "pivot": [
+        232,
+        305
+      ]
+    },
+    {
+      "name": "accessory",
+      "file": "rig/accessory.png",
+      "pivot": [
+        238,
+        318
+      ]
+    }
+  ]
+}

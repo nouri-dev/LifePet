@@ -164,9 +164,9 @@ func _init() -> void:
 	_check(main_source.contains("_home_texture")
 		and main_source.contains("assets/homes/%s-home.png"),
 		"painted home backgrounds load from disk")
-	_check(main_source.contains("_draw_lux_props")
+	_check(main_source.contains("_draw_home_props")
 		and main_source.contains("assets/props/%s.png"),
-		"Blender virtual-pen props layer into Lux home")
+		"Blender virtual-pen props layer into every home")
 	for home_file in ["lux-home.png", "pixel-home.png",
 			"bolt-home.png", "ember-home.png"]:
 		_check(FileAccess.file_exists(
@@ -176,6 +176,38 @@ func _init() -> void:
 		_check(FileAccess.file_exists(
 			"res://assets/props/" + prop_file),
 			"virtual-pen prop file exists: " + prop_file)
+
+	# v0.3.0 graphics rebuild: painted shop/playground, Blender props
+	# and decor in every home, painted sprite packs for all characters.
+	_check(main_source.contains("_environment_texture")
+		and main_source.contains("assets/environments/%s.png"),
+		"painted shop/playground backgrounds load from disk")
+	for env_file in ["shop.png", "playground.png"]:
+		_check(FileAccess.file_exists(
+			"res://assets/environments/" + env_file),
+			"painted environment file exists: " + env_file)
+	for prop_file in ["lux-skull.png", "lux-cauldron.png", "lux-book.png",
+			"lux-candles.png", "pixel-watering-can.png",
+			"pixel-sprout-pot.png", "bolt-dock.png", "bolt-mini-robot.png",
+			"ember-basket.png", "ember-log.png", "ember-lantern.png",
+			"moon-lamp.png", "plant-pot.png", "star-rug.png",
+			"toy-ball.png", "icon-apple.png", "icon-cake.png",
+			"icon-star-candy.png", "icon-sprout-snack.png", "icon-star-rug.png"]:
+		_check(FileAccess.file_exists(
+			"res://assets/props/" + prop_file),
+			"Blender prop file exists: " + prop_file)
+	_check(pet_source.contains("character_texture")
+		and pet_source.contains("_build_sprite_rig"),
+		"painted sprite rigs for Pixel/Bolt/Ember")
+	for character in ["pixel", "bolt", "ember"]:
+		for pose in ["idle", "work", "sleep", "dead", "back"]:
+			_check(pet_script.character_texture(
+				character, pose + ".png") != null,
+				"painted pose loads without import cache: "
+				+ character + "/" + pose)
+		_check(pet_script.character_texture(
+			character, "rig/head.png") != null,
+			"painted rig layer loads: " + character)
 	var fa: Dictionary = JSON.parse_string(
 		FileAccess.get_file_as_string("res://i18n/fa.json"))
 	var en: Dictionary = JSON.parse_string(

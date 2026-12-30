@@ -282,7 +282,7 @@ public class CharacterFirstRunTests
     }
 
     [Fact]
-    public void Lux_HasPaintedSpritePackAndRig()
+    public void EveryCharacter_HasPaintedSpritePackAndRig()
     {
         var lux = CharacterRegistry.Find("lux");
         Assert.Equal(14, lux.SpriteFrames.Count);
@@ -290,9 +290,18 @@ public class CharacterFirstRunTests
             Assert.StartsWith("assets/characters/lux/", f));
         Assert.Equal("assets/characters/lux/rig.json", lux.RigPath);
         foreach (var other in CharacterRegistry.All.Where(c => c.Id != "lux"))
-            Assert.Empty(other.SpriteFrames); // vector fallback packs
+        {
+            Assert.Equal(12, other.SpriteFrames.Count);
+            Assert.All(other.SpriteFrames, f =>
+                Assert.StartsWith($"assets/characters/{other.Id}/", f));
+            Assert.Contains(other.SpriteFrames,
+                f => f.EndsWith("/idle.png"));
+            Assert.Contains(other.SpriteFrames,
+                f => f.EndsWith("/back.png"));
+            Assert.Equal($"assets/characters/{other.Id}/rig.json",
+                other.RigPath);
+        }
     }
-
     [Fact]
     public void EveryCharacter_HasItsOwnDistinctHomeTheme()
     {

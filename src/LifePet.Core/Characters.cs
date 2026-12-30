@@ -110,6 +110,8 @@ public static class CharacterRegistry
             MischiefFlavorKey: "character.pixel.mischief",
             SpeechFlavorKey: "character.pixel.speech")
         {
+            SpriteFrames = SpritePack("pixel"),
+            RigPath = "assets/characters/pixel/rig.json",
             HomeThemeId = "sprout-garden",
             HomeNameKey = "home.pixel.name",
             AmbientActivityKeys = new[]
@@ -171,6 +173,8 @@ public static class CharacterRegistry
             MischiefFlavorKey: "character.bolt.mischief",
             SpeechFlavorKey: "character.bolt.speech")
         {
+            SpriteFrames = SpritePack("bolt"),
+            RigPath = "assets/characters/bolt/rig.json",
             HomeThemeId = "tech-station",
             HomeNameKey = "home.bolt.name",
             AmbientActivityKeys = new[]
@@ -196,6 +200,8 @@ public static class CharacterRegistry
             MischiefFlavorKey: "character.ember.mischief",
             SpeechFlavorKey: "character.ember.speech")
         {
+            SpriteFrames = SpritePack("ember"),
+            RigPath = "assets/characters/ember/rig.json",
             HomeThemeId = "forest-cabin",
             HomeNameKey = "home.ember.name",
             AmbientActivityKeys = new[]
@@ -205,6 +211,15 @@ public static class CharacterRegistry
             },
         },
     };
+
+    /// <summary>Painted pose frames of the v0.3.0 sprite packs
+    /// (Pixel/Bolt/Ember): same pose contract as Lux, cut from each
+    /// character's original 4x3 pose sheet.</summary>
+    private static string[] SpritePack(string id) => new[]
+    {
+        "idle", "walk", "work", "sleep", "happy", "hungry", "sick",
+        "critical", "dead", "mischief", "lock", "back",
+    }.Select(pose => $"assets/characters/{id}/{pose}.png").ToArray();
 
     private static string[] StageKeys(string id) => new[]
     {

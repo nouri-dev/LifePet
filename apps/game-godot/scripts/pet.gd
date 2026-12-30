@@ -11,7 +11,11 @@ extends Node2D
 ## sleep breathing, work typing bob, mischief sneak lean, lock sit.
 ## Pose sprites cover work/sleep/happy/hungry/sick/critical/dead/
 ## mischief/lock/whistle-run, and the painted back view shows when
-## leaving through the door. Other packs are vector-drawn (fallback).
+## leaving through the door. Pixel/Bolt/Ember use the same painted
+## sprite technology (v0.3.0): 12 pose frames plus a layered idle
+## rig (tail/body/feet/arms/head/accessory) cut from their idle
+## frame, pivots in each pack's rig.json. Vector drawing remains
+## only as a missing-asset fallback.
 ## Local space matches the WPF art: 180x200, center x=90, ground
 ## y=188; the house scales this node up. See docs/characters-fa.md.
 
@@ -60,6 +64,10 @@ var _pose_sprite: Sprite2D
 var _pose_base := Vector2.ZERO
 var _eyelids: Array[Polygon2D] = []
 var _pose_textures: Dictionary = {}
+var _sprite_rig: Node2D
+var _sprite_layers: Dictionary = {}
+var _sprite_character := ""
+var _sprite_ok := false
 # Texture cache shared by every Pet instance (path -> Texture2D or null).
 static var _texture_cache: Dictionary = {}
 static var _warned_missing: Dictionary = {}
@@ -73,20 +81,25 @@ static var _warned_missing: Dictionary = {}
 ## warn once and return null so callers degrade safely instead of
 ## error-spamming.
 static func lux_texture(relative: String) -> Texture2D:
-	if _texture_cache.has(relative):
-		return _texture_cache[relative]
+	return character_texture("lux", relative)
+
+
+static func character_texture(character: String, relative: String) -> Texture2D:
+	var key := character + "/" + relative
+	if _texture_cache.has(key):
+		return _texture_cache[key]
 	var path := ProjectSettings.globalize_path(
-		"res://assets/characters/lux/" + relative)
+		"res://assets/characters/%s/%s" % [character, relative])
 	var texture: Texture2D = null
 	if FileAccess.file_exists(path):
 		var image := Image.load_from_file(path)
 		if image != null and not image.is_empty():
 			image.generate_mipmaps()
 			texture = ImageTexture.create_from_image(image)
-	if texture == null and not _warned_missing.has(relative):
-		_warned_missing[relative] = true
-		push_warning("LifePet: Lux texture missing or unreadable: " + path)
-	_texture_cache[relative] = texture
+	if texture == null and not _warned_missing.has(key):
+		_warned_missing[key] = true
+		push_warning("LifePet: character texture missing: " + path)
+	_texture_cache[key] = texture
 	return texture
 
 
@@ -231,6 +244,133 @@ func _update_lux_sprite() -> void:
 			_rig.visible = is_lux
 
 
+## Build the layered painted rig for Pixel/Bolt/Ember from the
+## pack's rig.json (layer files + pivots). Rebuilt only when the
+## character changes; textures are cached statically.
+func _build_sprite_rig(character: String) -> void:
+	_sprite_character = character
+	_sprite_ok = false
+	_sprite_layers.clear()
+	if _sprite_rig != null:
+		_sprite_rig.queue_free()
+	_sprite_rig = Node2D.new()
+	_sprite_rig.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
+	_sprite_rig.position = Vector2(90 - 256 * SPRITE_SCALE,
+		188 - 492 * SPRITE_SCALE)
+	add_child(_sprite_rig)
+	var rig_path := ProjectSettings.globalize_path(
+		"res://assets/characters/%s/rig.json" % character)
+	if not FileAccess.file_exists(rig_path):
+		return
+	var parsed: Variant = JSON.parse_string(
+		FileAccess.get_file_as_string(rig_path))
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var z := 0
+	for layer in parsed.get("layers", []):
+		var pivot_arr: Array = layer.get("pivot", [256, 256])
+		var pivot := Vector2(float(pivot_arr[0]), float(pivot_arr[1]))
+		var node := Node2D.new()
+		node.position = pivot
+		var sprite := Sprite2D.new()
+		sprite.centered = false
+		sprite.position = -pivot
+		sprite.texture = character_texture(character, str(layer.get("file", "")))
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		sprite.z_index = z
+		z += 1
+		if sprite.texture == null:
+			return
+		node.add_child(sprite)
+		_sprite_rig.add_child(node)
+		_sprite_layers[str(layer.get("name", ""))] = node
+	_sprite_ok = _sprite_layers.size() >= 5
+
+
+func _sprite_pose() -> String:
+	if back_view:
+		return "back"
+	if walking:
+		return ""
+	if locked:
+		return "lock"
+	if mischief:
+		return "mischief"
+	if mood in POSE_FOR_MOOD:
+		return POSE_FOR_MOOD[mood]
+	if working:
+		return "work"
+	return ""
+
+
+func _update_sprite() -> void:
+	if character_id == "lux":
+		if _sprite_rig != null:
+			_sprite_rig.visible = false
+		_update_lux_sprite()
+		return
+	if _rig != null:
+		_rig.visible = false
+	if _sprite_character != character_id:
+		_build_sprite_rig(character_id)
+	var pose := _sprite_pose()
+	if _sprite_rig != null:
+		_sprite_rig.visible = _sprite_ok and pose == ""
+	_pose_sprite.visible = pose != ""
+	if pose != "":
+		var key := character_id + ":" + pose
+		if not _pose_textures.has(key):
+			_pose_textures[key] = character_texture(
+				character_id, pose + ".png")
+		_pose_sprite.texture = _pose_textures[key]
+		if _pose_sprite.texture == null:
+			_pose_sprite.visible = false
+			if _sprite_rig != null:
+				_sprite_rig.visible = _sprite_ok
+
+
+## Procedural life for the layered rigs: breathing body, counter-
+## swinging arms, tail/hover sway, head tilt, accessory lag. Bolt's
+## "tail" layer is its hover ring, Pixel's accessory is the sprout,
+## Ember's is the leaf scarf.
+func _animate_sprite_rig(delta: float) -> void:
+	if _sprite_rig == null or not _sprite_rig.visible:
+		return
+	var t := _time
+	var walk := 1.0 if walking else 0.0
+	var phase := t * (9.0 if walking else 2.6)
+	var swing := sin(phase)
+	_sprite_rig.position.y = 188 - 492 * SPRITE_SCALE - _jump_offset() \
+		- absf(sin(phase)) * 3.0 * walk
+	var body: Node2D = _sprite_layers.get("body")
+	if body != null:
+		body.rotation = sin(phase) * 0.018 * walk + sin(t * 2.6) * 0.008
+		body.scale = Vector2(1.0, 1.0 + sin(t * 2.6) * 0.010)
+	var tail: Node2D = _sprite_layers.get("tail")
+	if tail != null:
+		tail.rotation = sin(phase - 0.7) * (0.10 if walking else 0.045)
+	var feet: Node2D = _sprite_layers.get("feet")
+	if feet != null:
+		feet.rotation = sin(phase - 0.4) * 0.03 * walk
+		feet.position.y += sin(t * 3.1) * 0.6
+	var arm_l: Node2D = _sprite_layers.get("arm-left")
+	if arm_l != null:
+		arm_l.rotation = swing * (0.30 if walking else 0.07)
+	var arm_r: Node2D = _sprite_layers.get("arm-right")
+	if arm_r != null:
+		arm_r.rotation = -swing * (0.30 if walking else 0.07)
+	var head: Node2D = _sprite_layers.get("head")
+	if head != null:
+		head.rotation = sin(phase) * 0.035 * walk + sin(t * 1.9) * 0.022
+		head.scale = Vector2(1.0, 0.965 if blink > 0.5 else 1.0)
+	var accessory: Node2D = _sprite_layers.get("accessory")
+	if accessory != null:
+		accessory.rotation = sin(phase - 0.9) * (0.09 if walking else 0.04)
+		var glow := 0.95 + 0.12 * (0.5 + 0.5 * sin(t * 3.6))
+		accessory.modulate = Color(glow, glow, glow) if working \
+			else Color.WHITE
+
+
 ## Damped spring toward a moving target: gives lanterns/hat/hem their
 ## pendulum lag instead of snapping to a sine.
 func _spring_to(key: String, target: float, stiffness: float,
@@ -305,7 +445,7 @@ func _animate_pose() -> void:
 	if _pose_sprite == null or not _pose_sprite.visible:
 		return
 	var t := _time
-	var pose := _lux_pose()
+	var pose := _lux_pose() if character_id == "lux" else _sprite_pose()
 	var offset := Vector2.ZERO
 	var rot := 0.0
 	var squash := 1.0
@@ -351,8 +491,9 @@ func _process(delta: float) -> void:
 		_base_scale.y * (1.0 + squash))
 	if _rig != null:
 		_rig.position.y = 188 - 492 * SPRITE_SCALE - _jump_offset()
-	_update_lux_sprite()
+	_update_sprite()
 	_animate_lux_rig(delta)
+	_animate_sprite_rig(delta)
 	_animate_pose()
 	queue_redraw()
 
@@ -360,6 +501,7 @@ func _process(delta: float) -> void:
 func set_character(id: String) -> void:
 	if id != character_id:
 		character_id = id
+		_update_sprite()
 		queue_redraw()
 
 
@@ -378,6 +520,7 @@ func set_mood_from_state(state: Dictionary) -> void:
 	else:
 		mood = "happy"
 	working = mood == "happy" and float(state.get("Happiness", 70)) >= 85.0
+	_update_sprite()
 	queue_redraw()
 
 
@@ -415,12 +558,14 @@ func _draw() -> void:
 			Color(1.0, 0.94, 0.82, 0.20))
 		_ellipse(Vector2(90, 108), Vector2(72, 80),
 			Color(1.0, 0.94, 0.82, 0.14))
-	match character_id:
-		"lux":
-			pass # painted sprite rig / pose sprite (child nodes)
-		"bolt": _draw_bolt()
-		"ember": _draw_ember()
-		_: _draw_pixel()
+	# Painted sprite rigs/poses are child nodes; vector drawing is
+	# only the missing-asset fallback.
+	if character_id != "lux" and not _sprite_ok \
+			and not _pose_sprite.visible:
+		match character_id:
+			"bolt": _draw_bolt()
+			"ember": _draw_ember()
+			_: _draw_pixel()
 	if mood == "sleepy":
 		_draw_zzz()
 	elif mood in ["sick", "critical"]:

@@ -1,7 +1,7 @@
 extends Node2D
 
 ## LifePet game world — themed character homes + shop + playground
-## (v0.2.0). Each character's home tells its own story (Lux: star-mage
+## (v0.3.0 professional graphics rebuild). Each character's home tells its own story (Lux: star-mage
 ## cave hideout, Pixel: sprout garden, Bolt: tech station, Ember:
 ## forest cabin); the theme mapping lives in LifePet.Core character
 ## definitions, this shell only draws it. Ambient home activity
@@ -139,8 +139,8 @@ func _process(delta: float) -> void:
 	_time += delta
 	queue_redraw() # dust motes + lamp glow breathing
 	if view == "playground" and _swing_angle != 0.0:
-		pet.position = Vector2(330 + sin(_swing_angle) * 150.0,
-			452 - (1.0 - cos(_swing_angle)) * 60.0)
+		pet.position = Vector2(292 + sin(_swing_angle) * 95.0,
+			452 - (1.0 - cos(_swing_angle)) * 45.0)
 	_ambient_tick(delta)
 	if bubble_panel.visible and is_instance_valid(pet):
 		bubble_panel.position = pet.position + Vector2(-110, -318)
@@ -608,7 +608,7 @@ func _animate_play(activity: String) -> void:
 	var home := Vector2(640, 500)
 	var tween := create_tween()
 	if activity == "swing":
-		tween.tween_property(pet, "position", Vector2(330, 452), 0.45)
+		tween.tween_property(pet, "position", Vector2(292, 452), 0.45)
 		for i in range(3):
 			tween.tween_property(self, "_swing_angle", 0.5, 0.42) \
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -616,8 +616,8 @@ func _animate_play(activity: String) -> void:
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		tween.tween_property(self, "_swing_angle", 0.0, 0.3)
 	elif activity == "slide":
-		tween.tween_property(pet, "position", Vector2(806, 330), 0.5)
-		tween.tween_property(pet, "position", Vector2(1010, 512), 0.65) \
+		tween.tween_property(pet, "position", Vector2(925, 335), 0.5)
+		tween.tween_property(pet, "position", Vector2(790, 512), 0.65) \
 			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	else: # ball: chase and hop
 		pet.walking = true
@@ -742,9 +742,10 @@ func _draw() -> void:
 				_draw_ember_home()
 			_:
 				_draw_pixel_home()
-	if character == "lux" and background != null:
-		_draw_lux_props()
+	if background != null:
+		_draw_home_props(character)
 	_draw_owned_decorations()
+	_draw_vignette(character)
 
 
 func _poly(points: Array, color: Color) -> void:
@@ -1171,24 +1172,39 @@ func _owned(id: String) -> bool:
 
 
 func _draw_owned_decorations() -> void:
-	# Bought decorations appear in the house (state owned by Core).
+	# Bought decorations appear in every home as Blender-rendered
+	# props (v0.3.0), tinted toward the home's palette with a soft
+	# contact shadow so they sit on the painted floor instead of
+	# floating over it. Ownership state is owned by Core.
+	var character: String = store.character_id() if store.loaded else "pixel"
+	var tint := Color.WHITE
+	match character:
+		"lux": tint = Color(0.86, 0.84, 1.0)
+		"bolt": tint = Color(0.88, 0.95, 1.0)
+		"ember": tint = Color(1.0, 0.92, 0.82)
+		"pixel": tint = Color(0.96, 1.0, 0.90)
 	if _owned("star-rug"):
-		for i in range(7):
-			var c := Vector2(622 + (float(i) - 3.0) * 62.0,
-				612 + (14.0 if i % 2 else -10.0))
-			_star(c, 11.0, Color(1.0, 0.88, 0.40, 0.9))
+		var rug := _prop_texture("star-rug")
+		if rug != null:
+			_shadow(Vector2(642, 656), Vector2(160, 20))
+			draw_texture_rect(rug, Rect2(492, 584, 300, 86), false, Color(tint.r, tint.g, tint.b, 0.94))
 	if _owned("moon-lamp"):
-		var base := Vector2(452, 512)
-		_shadow(base + Vector2(0, 6), Vector2(30, 8))
-		draw_line(base, base + Vector2(0, -64), Color(0.40, 0.30, 0.20), 6.0)
-		draw_circle(base + Vector2(0, -86), 30, Color(1.0, 0.90, 0.55, 0.30))
-		draw_circle(base + Vector2(0, -86), 21, Color(1.0, 0.90, 0.55))
-		draw_circle(base + Vector2(10, -92), 17, Color(0.94, 0.85, 0.68))
+		var lamp := _prop_texture("moon-lamp")
+		if lamp != null:
+			_shadow(Vector2(438, 592), Vector2(38, 10))
+			draw_circle(Vector2(438, 466), 52,
+				Color(1.0, 0.88, 0.52, 0.16 + 0.04 * sin(_time * 2.2)))
+			draw_texture_rect(lamp, Rect2(398, 424, 82, 168), false, tint)
 	if _owned("plant-pot"):
-		_draw_plant(Vector2(1120, 560))
+		var plant := _prop_texture("plant-pot")
+		if plant != null:
+			_shadow(Vector2(1062, 604), Vector2(52, 12))
+			draw_texture_rect(plant, Rect2(1002, 478, 120, 126), false, tint)
 	if _owned("toy-ball"):
-		_ball(Vector2(756, 606), 21.0)
-
+		var ball := _prop_texture("toy-ball")
+		if ball != null:
+			_shadow(Vector2(782, 638), Vector2(34, 9))
+			draw_texture_rect(ball, Rect2(748, 574, 68, 68), false, tint)
 
 func _star(center: Vector2, radius: float, color: Color) -> void:
 	var points := PackedVector2Array()
@@ -1210,31 +1226,28 @@ func _ball(center: Vector2, radius: float) -> void:
 
 
 func _draw_shop() -> void:
-	# Cozy shop interior: striped awning, warm wall, plank floor,
-	# shelf silhouettes behind the item cards, hanging sign lights.
-	draw_rect(Rect2(0, 0, W, H), Color(0.96, 0.88, 0.74))
-	for i in range(16):
-		var x := float(i) * 80.0
-		_poly([Vector2(x, 70), Vector2(x + 80, 70), Vector2(x + 64, 118),
-			Vector2(x + 16, 118)],
-			Color(0.82, 0.38, 0.36) if i % 2 == 0 else Color(0.98, 0.94, 0.86))
-	draw_rect(Rect2(0, 596, W, H - 596), Color(0.62, 0.44, 0.28))
-	for i in range(13):
-		draw_line(Vector2(i * 106.0, 596), Vector2(i * 106.0 - 30, H),
-			Color(0.50, 0.35, 0.21, 0.8), 3.0)
-	_ellipse(Vector2(640, 652), Vector2(360, 44), Color(1.0, 0.86, 0.55, 0.12))
-	for i in range(9):
-		var x := 90.0 + i * 140.0
-		draw_line(Vector2(x, 118), Vector2(x, 142), Color(0.40, 0.30, 0.20), 2.4)
-		draw_circle(Vector2(x, 150), 17, Color(1.0, 0.88, 0.50, 0.30))
-		draw_circle(Vector2(x, 150), 8, Color(1.0, 0.90, 0.55))
-	# Card backgrounds + item icons (drawn here, under the UI labels).
+	# Painted shop interior (v0.3.0) at the same level as the homes,
+	# with item cards and Blender-rendered item icons layered over
+	# the open central wall. Vector interior remains the fallback.
+	var background := _environment_texture("shop")
+	if background != null:
+		draw_texture_rect(background, Rect2(0, 0, W, H), false)
+		for i in range(5):
+			var x := 210.0 + i * 215.0
+			draw_circle(Vector2(x, 150), 52,
+				Color(1.0, 0.86, 0.50, 0.10 + 0.03 * sin(_time * 2.0 + i)))
+		_magic_particles(Rect2(120, 150, 1040, 430),
+			Color(1.0, 0.90, 0.58), 16)
+	else:
+		draw_rect(Rect2(0, 0, W, H), Color(0.96, 0.88, 0.74))
+		draw_rect(Rect2(0, 596, W, H - 596), Color(0.62, 0.44, 0.28))
+	# Card backgrounds + item icons (drawn here, under UI labels).
 	for i in range(SHOP_ITEMS.size()):
 		var id := str(SHOP_ITEMS[i][0])
 		var pos := SHOP_ORIGIN + Vector2((i % 4) * (CARD.x + 14),
 			(i / 4) * (CARD.y + 14))
 		var style := StyleBoxFlat.new()
-		style.bg_color = Color(1, 0.98, 0.92, 0.97)
+		style.bg_color = Color(1, 0.98, 0.92, 0.94)
 		style.corner_radius_top_left = 14
 		style.corner_radius_top_right = 14
 		style.corner_radius_bottom_left = 14
@@ -1245,8 +1258,17 @@ func _draw_shop() -> void:
 		style.border_color = Color(0.85, 0.72, 0.50)
 		style.border_width_bottom = 3
 		draw_style_box(style, Rect2(pos, CARD))
-		_draw_item_icon(id, pos + Vector2(CARD.x / 2, 48))
-
+		var icon := _item_icon_texture(id)
+		if icon != null:
+			var tex_size := icon.get_size()
+			var fit := minf(88.0 / tex_size.x, 84.0 / tex_size.y)
+			var draw_size := tex_size * fit
+			draw_texture_rect(icon,
+				Rect2(pos + Vector2(CARD.x / 2, 48) - draw_size / 2,
+					draw_size), false)
+		else:
+			_draw_item_icon(id, pos + Vector2(CARD.x / 2, 48))
+	_draw_vignette("shop")
 
 func _draw_item_icon(id: String, c: Vector2) -> void:
 	match id:
@@ -1297,68 +1319,34 @@ func _draw_item_icon(id: String, c: Vector2) -> void:
 
 
 func _draw_playground() -> void:
-	# Sunny park: sky, sun, clouds, hills, grass, trees, fence,
-	# swing (animated), slide, ball, flowers.
-	for i in range(18):
-		var t := float(i) / 18.0
-		draw_rect(Rect2(0, t * 470, W, 470 / 18.0 + 1),
-			Color(0.52, 0.79, 0.97).lerp(Color(0.86, 0.94, 0.99), t))
-	draw_circle(Vector2(1136, 150), 62, Color(1.0, 0.92, 0.55, 0.35))
-	draw_circle(Vector2(1136, 150), 42, Color(1.0, 0.90, 0.48))
-	for cloud in [Vector2(210, 150), Vector2(560, 116), Vector2(880, 168)]:
-		var drift := sin(_time * 0.10 + cloud.x) * 9.0
-		_ellipse(cloud + Vector2(drift, 0), Vector2(66, 22), Color(1, 1, 1, 0.95))
-		_ellipse(cloud + Vector2(40 + drift, 8), Vector2(46, 17), Color(1, 1, 1, 0.95))
-		_ellipse(cloud + Vector2(-42 + drift, 9), Vector2(40, 15), Color(1, 1, 1, 0.9))
-	_poly([Vector2(0, 470), Vector2(0, 392), Vector2(300, 330),
-		Vector2(620, 402), Vector2(940, 338), Vector2(W, 404),
-		Vector2(W, 470)], Color(0.58, 0.82, 0.50))
-	draw_rect(Rect2(0, 470, W, H - 470), Color(0.46, 0.76, 0.42))
-	for i in range(40):
-		var x := fmod(float(i * 173), W)
-		var y := 492.0 + fmod(float(i * 97), 200.0)
-		draw_line(Vector2(x, y), Vector2(x - 3, y - 11),
-			Color(0.36, 0.68, 0.34), 2.4)
-		if i % 5 == 0:
-			draw_circle(Vector2(x + 8, y - 6), 4.2,
-				[Color(0.95, 0.50, 0.60), Color(1.0, 0.86, 0.42),
-					Color.WHITE][i % 3])
-	# Fence + trees.
-	for i in range(17):
-		var x := 24.0 + i * 76.0
-		draw_rect(Rect2(x, 438, 11, 52), Color(0.88, 0.80, 0.66))
-	draw_rect(Rect2(0, 452, W, 8), Color(0.82, 0.73, 0.58))
-	for tree_x in [96.0, 1188.0]:
-		draw_line(Vector2(tree_x, 500), Vector2(tree_x, 392),
-			Color(0.45, 0.32, 0.20), 17.0)
-		for offset in [Vector2(0, -142), Vector2(-52, -104), Vector2(52, -104),
-				Vector2(0, -88)]:
-			draw_circle(Vector2(tree_x, 500) + offset, 52, Color(0.34, 0.68, 0.36))
-			draw_circle(Vector2(tree_x, 500) + offset + Vector2(-14, -14),
-				30, Color(0.42, 0.78, 0.42))
-	# Swing frame + animated seat.
-	var top := Vector2(330, 252)
-	draw_line(Vector2(196, 620), top, Color(0.30, 0.52, 0.78), 11.0)
-	draw_line(Vector2(464, 620), top + Vector2(0, 0), Color(0.30, 0.52, 0.78), 11.0)
-	draw_line(Vector2(188, 252), Vector2(472, 252), Color(0.24, 0.44, 0.70), 11.0)
-	var seat := Vector2(330 + sin(_swing_angle) * 150.0,
-		452 - (1.0 - cos(_swing_angle)) * 60.0)
-	draw_line(Vector2(292, 252), seat + Vector2(-38, 34), Color(0.35, 0.30, 0.26), 4.0)
-	draw_line(Vector2(368, 252), seat + Vector2(38, 34), Color(0.35, 0.30, 0.26), 4.0)
-	draw_rect(Rect2(seat + Vector2(-52, 34), Vector2(104, 13)),
-		Color(0.86, 0.44, 0.36))
-	# Slide: ladder, platform, chute.
-	draw_rect(Rect2(772, 322, 96, 16), Color(0.30, 0.58, 0.86))
-	for i in range(5):
-		draw_line(Vector2(788, 352 + i * 52), Vector2(852, 352 + i * 52),
-			Color(0.55, 0.58, 0.64), 7.0)
-	draw_line(Vector2(788, 338), Vector2(788, 618), Color(0.42, 0.46, 0.52), 9.0)
-	draw_line(Vector2(852, 338), Vector2(852, 618), Color(0.42, 0.46, 0.52), 9.0)
-	_poly([Vector2(868, 330), Vector2(1046, 560), Vector2(1078, 600),
-		Vector2(986, 600), Vector2(852, 386)], Color(0.94, 0.62, 0.30))
-	_poly([Vector2(884, 344), Vector2(1032, 552), Vector2(1050, 580),
-		Vector2(986, 580), Vector2(868, 392)], Color(0.98, 0.74, 0.42))
-	_ball(_ball_pos, 27.0)
+	# Painted playground (v0.3.0): swing frame and slide are part of
+	# the painting; Godot layers the animated ball, drifting pollen,
+	# soft shadows and the pet's swing/slide motion over it. The
+	# vector park remains the missing-asset fallback.
+	var background := _environment_texture("playground")
+	if background == null:
+		draw_rect(Rect2(0, 0, W, 470), Color(0.62, 0.84, 0.97))
+		draw_rect(Rect2(0, 470, W, H - 470), Color(0.46, 0.76, 0.42))
+	else:
+		draw_texture_rect(background, Rect2(0, 0, W, H), false)
+		# Sun glow + drifting pollen in the light.
+		draw_circle(Vector2(1080, 120), 120, Color(1.0, 0.94, 0.62, 0.13))
+		_magic_particles(Rect2(60, 140, 1160, 430),
+			Color(1.0, 0.96, 0.70), 22)
+		# Foreground grass silhouettes for depth.
+		for i in range(26):
+			var x := fmod(float(i * 197), W)
+			var sway := sin(_time * 1.6 + i) * 4.0
+			draw_line(Vector2(x, H), Vector2(x + sway, H - 34 - (i % 4) * 9),
+				Color(0.16, 0.38, 0.18, 0.55), 5.0)
+	var ball := _prop_texture("toy-ball")
+	_shadow(_ball_pos + Vector2(0, 26), Vector2(30, 8))
+	if ball != null:
+		draw_texture_rect(ball,
+			Rect2(_ball_pos - Vector2(30, 30), Vector2(60, 60)), false)
+	else:
+		_ball(_ball_pos, 27.0)
+	_draw_vignette("playground")
 
 # ------------------------------------------------- themed homes (0.2.0)
 # Each home tells its character's story. All vector, cartoon style
@@ -1970,19 +1958,65 @@ func _asset_texture(key: String, res_path: String) -> Texture2D:
 	return texture
 
 
-## Foreground Blender props in Lux's hideout: the virtual-pen skull
-## on its pedestal corner and the bubbling cauldron, bobbing gently.
-## Presentation only; the pet and UI draw above them.
-func _draw_lux_props() -> void:
-	var skull := _prop_texture("lux-skull")
-	if skull != null:
-		var bob := sin(_time * 1.6) * 3.0
-		draw_texture_rect(skull, Rect2(358, 472 + bob, 142, 142), false)
-	var cauldron := _prop_texture("lux-cauldron")
-	if cauldron != null:
-		var bob2 := sin(_time * 2.1 + 1.3) * 2.0
-		draw_texture_rect(cauldron, Rect2(878, 448 + bob2, 158, 158), false)
+## Foreground Blender props per home (v0.3.0): perspective renders
+## with per-home lighting, grounded by contact shadows and placed
+## at the painted floor line. Presentation only.
+func _draw_prop(prop: String, rect: Rect2, tint := Color.WHITE) -> void:
+	var texture := _prop_texture(prop)
+	if texture == null:
+		return
+	_shadow(Vector2(rect.get_center().x, rect.end.y - 4),
+		Vector2(rect.size.x * 0.36, 10))
+	draw_texture_rect(texture, rect, false, tint)
 
+
+func _draw_home_props(character: String) -> void:
+	match character:
+		"lux":
+			_draw_prop("lux-skull", Rect2(330, 500, 108, 98))
+			_draw_prop("lux-book", Rect2(352, 592, 154, 86))
+			_draw_prop("lux-candles", Rect2(752, 512, 82, 104))
+			_draw_prop("lux-cauldron", Rect2(892, 474, 128, 128))
+		"pixel":
+			_draw_prop("pixel-watering-can", Rect2(318, 516, 142, 98))
+			_draw_prop("pixel-sprout-pot", Rect2(928, 492, 104, 122))
+		"bolt":
+			_draw_prop("bolt-dock", Rect2(330, 498, 150, 116))
+			_draw_prop("bolt-mini-robot", Rect2(928, 462, 116, 152))
+		"ember":
+			_draw_prop("ember-basket", Rect2(336, 548, 122, 116))
+			_draw_prop("ember-lantern", Rect2(768, 512, 74, 104))
+			_draw_prop("ember-log", Rect2(838, 566, 176, 92))
+
+
+## Painted shop/playground backgrounds, direct from disk like homes.
+func _environment_texture(name: String) -> Texture2D:
+	return _asset_texture("env:" + name,
+		"res://assets/environments/%s.png" % name)
+
+
+## Blender-rendered shop item icons; decor/toy reuse their prop
+## renders so the card matches what appears in the home.
+func _item_icon_texture(id: String) -> Texture2D:
+	match id:
+		"apple", "cake", "star-candy", "sprout-snack":
+			return _prop_texture("icon-" + id)
+		_:
+			return _prop_texture(id)
+
+
+## Soft vignette + foreground corner silhouettes: one consistent
+## color grade over every painted scene, deeper at the edges.
+func _draw_vignette(scene: String) -> void:
+	var edge := Color(0.04, 0.05, 0.12, 0.20)
+	if scene in ["pixel", "playground", "shop"]:
+		edge = Color(0.16, 0.12, 0.05, 0.16)
+	for i in range(7):
+		var a := edge.a * (1.0 - float(i) / 7.0)
+		var c := Color(edge.r, edge.g, edge.b, a)
+		draw_rect(Rect2(i * 9, 0, 9, H), c)
+		draw_rect(Rect2(W - (i + 1) * 9, 0, 9, H), c)
+		draw_rect(Rect2(0, H - (i + 1) * 7, W, 7), c)
 
 ## Living light over the painted homes: flickering glows, drifting
 ## particles and fog, so the painted room breathes instead of

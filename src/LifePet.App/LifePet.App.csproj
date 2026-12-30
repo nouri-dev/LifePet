@@ -6,9 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>LifePet.App</RootNamespace>
-    <Version>0.2.0</Version>
-    <AssemblyVersion>0.2.0.0</AssemblyVersion>
-    <FileVersion>0.2.0.0</FileVersion>
+    <Version>0.3.0</Version>
+    <AssemblyVersion>0.3.0.0</AssemblyVersion>
+    <FileVersion>0.3.0.0</FileVersion>
     <!-- Lets the project restore/build-check on non-Windows machines too;
          the app itself runs on Windows. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -31,5 +31,18 @@
               Link="Assets\Characters\Lux\%(Filename)%(Extension)" />
     <Resource Include="..\..\assets\characters\lux\rig\*.png"
               Link="Assets\Characters\Lux\Rig\%(Filename)%(Extension)" />
+    <!-- Painted Pixel/Bolt/Ember sprite packs + layered rigs (v0.3.0). -->
+    <Resource Include="..\..\assets\characters\pixel\*.png"
+              Link="Assets\Characters\Pixel\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\characters\pixel\rig\*.png"
+              Link="Assets\Characters\Pixel\Rig\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\characters\bolt\*.png"
+              Link="Assets\Characters\Bolt\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\characters\bolt\rig\*.png"
+              Link="Assets\Characters\Bolt\Rig\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\characters\ember\*.png"
+              Link="Assets\Characters\Ember\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\characters\ember\rig\*.png"
+              Link="Assets\Characters\Ember\Rig\%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
