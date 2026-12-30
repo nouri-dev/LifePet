@@ -68,6 +68,29 @@ public class LocationTests
             LocationRules.WhistleHome(state));
     }
 
+    [Theory]
+    [InlineData(PetLocation.Home, false)]
+    [InlineData(PetLocation.OutsideDesktop, true)]
+    [InlineData(PetLocation.SleepingOnApp, true)]
+    public void DesktopBodyVisibleEverywhereExceptHome(
+        PetLocation location, bool visible) =>
+        Assert.Equal(visible, LocationRules.IsDesktopBodyVisible(location));
+
+    [Theory]
+    [InlineData(PetLocation.Home, PetLocation.OutsideDesktop)]
+    [InlineData(PetLocation.OutsideDesktop, PetLocation.OutsideDesktop)]
+    [InlineData(PetLocation.SleepingOnApp, PetLocation.SleepingOnApp)]
+    public void DesktopWhistleAlwaysLeavesBodyVisible(
+        PetLocation from, PetLocation expected)
+    {
+        // v0.0.10 regression: after a whistle the pet turned invisible
+        // (only two eyes remained). Whatever the starting location,
+        // the body must be fully visible after whistling.
+        var (location, bodyVisible) = LocationRules.WhistleDesktop(from);
+        Assert.Equal(expected, location);
+        Assert.True(bodyVisible);
+    }
+
     [Fact]
     public void LocationSurvivesPersistenceRoundTrip()
     {

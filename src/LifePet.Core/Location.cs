@@ -54,6 +54,26 @@ public static class LocationRules
         return WhistleHomeOutcome.ComesHome;
     }
 
+    /// <summary>The desktop body is visible everywhere except inside
+    /// the house (there only the tray icon stays). Whistling must
+    /// never leave the pet invisible on the desktop (v0.0.10 bug:
+    /// after a whistle only two eyes remained).</summary>
+    public static bool IsDesktopBodyVisible(PetLocation location) =>
+        location != PetLocation.Home;
+
+    /// <summary>Desktop whistle: from home it calls the pet outside
+    /// (body becomes visible); outside / sleeping on an app the pet
+    /// stays where it is and stays fully visible. The returned body
+    /// visibility is what the shell must show after the whistle.</summary>
+    public static (PetLocation Location, bool BodyVisible) WhistleDesktop(
+        PetLocation location)
+    {
+        var next = location == PetLocation.Home
+            ? PetLocation.OutsideDesktop
+            : location;
+        return (next, IsDesktopBodyVisible(next));
+    }
+
     /// <summary>Message key for a whistle outcome; shells localize it.</summary>
     public static string MessageKey(WhistleHomeOutcome outcome) => outcome switch
     {

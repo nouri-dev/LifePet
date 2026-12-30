@@ -108,6 +108,19 @@ func _init() -> void:
 	_check(str(result.get("ReasonKey", "")) == "game.whistle.refusesMood",
 		"reason key read back for display")
 
+	# Lux textures must load without the editor import cache (fresh
+	# clone, direct run): pet.gd reads PNGs from disk, never load().
+	var pet_source := FileAccess.get_file_as_string("res://scripts/pet.gd")
+	_check(not pet_source.contains("load(\"res://assets"),
+		"pet.gd never load()s imported textures")
+	var pet_script: GDScript = load("res://scripts/pet.gd")
+	_check(pet_script.lux_texture("rig/head.png") != null,
+		"rig texture loads without import cache")
+	_check(pet_script.lux_texture("back.png") != null,
+		"back texture loads without import cache")
+	_check(pet_script.lux_texture("rig/no-such-layer.png") == null,
+		"missing texture degrades to null, no crash")
+
 	if _failures == 0:
 		print("LIFEPET_CONTRACT_TEST_PASS")
 		quit(0)

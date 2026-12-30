@@ -29,7 +29,7 @@ public static class CharacterArt
         string characterId, PetCondition condition, PetVisualState visual,
         double eyeScaleY, bool pawUp, bool sparkles = false)
     {
-        var canvas = new Canvas { Width = Width, Height = Height };
+        var canvas = new Canvas { Width = Width, Height = Height, Opacity = 1 };
         var mood = new Mood(condition, visual, eyeScaleY, pawUp);
         // Contact shadow under every character.
         Add(canvas, Ellipse(90, 190, 52, 9, Brush("#33000000")));
@@ -193,20 +193,36 @@ public static class CharacterArt
     private const double SpriteX = -2;
     private const double SpriteY = 188 - 492 * SpriteScale;
 
+    // Decoded once, reused by every rebuild. The art is rebuilt on
+    // every blink / sparkle toggle / whistle; creating a fresh
+    // BitmapImage each time with the default OnDemand cache let WPF
+    // show not-yet-decoded (blank) layers, so after a whistle Lux
+    // could turn invisible with only vector bits (the eyes) left
+    // (v0.0.10 bug). OnLoad decodes synchronously before Freeze.
+    private static readonly Dictionary<string, BitmapImage?> LuxImageCache = new();
+
     private static BitmapImage? LuxImage(string relative)
     {
+        if (LuxImageCache.TryGetValue(relative, out var cached))
+            return cached;
+        BitmapImage? image;
         try
         {
-            var image = new BitmapImage(new Uri(
+            image = new BitmapImage();
+            image.BeginInit();
+            image.UriSource = new Uri(
                 $"pack://application:,,,/LifePet.App;component/Assets/Characters/Lux/{relative}",
-                UriKind.Absolute));
+                UriKind.Absolute);
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.EndInit();
             image.Freeze();
-            return image;
         }
         catch
         {
-            return null; // missing asset -> vector fallback
+            image = null; // missing asset -> vector fallback
         }
+        LuxImageCache[relative] = image;
+        return image;
     }
 
     private static Image? LuxLayer(string relative)
@@ -216,6 +232,8 @@ public static class CharacterArt
         var image = new Image
         {
             Source = source,
+            Opacity = 1,
+            Visibility = Visibility.Visible,
             Width = 512 * SpriteScale,
             Height = 512 * SpriteScale,
             Stretch = Stretch.Fill,
@@ -324,6 +342,11 @@ public static class CharacterArt
             ("Rig/head.png", 256, 228, 2.4, 2.4, 0.3, 0, 0),
             ("Rig/hat.png", 256, 142, 4.2, 2.4, 1.05, 0, 0), // hat lag
         };
+        // All-or-nothing: resolve every layer before adding any, so a
+        // missing file can never leave a partial, half-invisible Lux.
+        var resolved = new List<(Image Layer, double Px, double Py,
+            double Degrees, double Seconds, double Phase,
+            double FloatPx, double Skew)>();
         foreach (var (file, px, py, degrees, seconds, phase, floatPx, skew) in layers)
         {
             var layer = LuxLayer(file);
@@ -332,6 +355,10 @@ public static class CharacterArt
                 DrawLux(c, m); // vector fallback
                 return;
             }
+            resolved.Add((layer, px, py, degrees, seconds, phase, floatPx, skew));
+        }
+        foreach (var (layer, px, py, degrees, seconds, phase, floatPx, skew) in resolved)
+        {
             SwayAround(layer, Pivot(px, py), degrees, seconds, phase, floatPx, skew);
             Add(c, layer);
         }

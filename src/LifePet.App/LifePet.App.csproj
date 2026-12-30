@@ -6,9 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>LifePet.App</RootNamespace>
-    <Version>0.0.9</Version>
-    <AssemblyVersion>0.0.9.0</AssemblyVersion>
-    <FileVersion>0.0.9.0</FileVersion>
+    <Version>0.0.10</Version>
+    <AssemblyVersion>0.0.10.0</AssemblyVersion>
+    <FileVersion>0.0.10.0</FileVersion>
     <!-- Lets the project restore/build-check on non-Windows machines too;
          the app itself runs on Windows. -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

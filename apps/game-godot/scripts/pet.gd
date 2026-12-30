@@ -60,6 +60,34 @@ var _pose_sprite: Sprite2D
 var _pose_base := Vector2.ZERO
 var _eyelids: Array[Polygon2D] = []
 var _pose_textures: Dictionary = {}
+# Texture cache shared by every Pet instance (path -> Texture2D or null).
+static var _texture_cache: Dictionary = {}
+static var _warned_missing: Dictionary = {}
+
+
+## Load a Lux PNG straight from disk, bypassing the editor import
+## pipeline: a fresh clone has no .godot/imported cache, and running
+## the game directly (no editor import step) made every load() of a
+## rig/pose texture fail with "Failed loading resource", leaving Lux
+## invisible. Image.load_from_file needs no import. Missing files
+## warn once and return null so callers degrade safely instead of
+## error-spamming.
+static func lux_texture(relative: String) -> Texture2D:
+	if _texture_cache.has(relative):
+		return _texture_cache[relative]
+	var path := ProjectSettings.globalize_path(
+		"res://assets/characters/lux/" + relative)
+	var texture: Texture2D = null
+	if FileAccess.file_exists(path):
+		var image := Image.load_from_file(path)
+		if image != null and not image.is_empty():
+			image.generate_mipmaps()
+			texture = ImageTexture.create_from_image(image)
+	if texture == null and not _warned_missing.has(relative):
+		_warned_missing[relative] = true
+		push_warning("LifePet: Lux texture missing or unreadable: " + path)
+	_texture_cache[relative] = texture
+	return texture
 
 
 func _ready() -> void:
@@ -99,7 +127,7 @@ func _build_lux_sprite() -> void:
 			var sprite := Sprite2D.new()
 			sprite.centered = false
 			sprite.position = -(spec[1] as Vector2)
-			sprite.texture = load("res://assets/characters/lux/rig/%s.png" % spec[2])
+			sprite.texture = lux_texture("rig/%s.png" % spec[2])
 			sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 			sprite.z_index = spec[3]
 			bone.add_child(sprite)
@@ -156,7 +184,7 @@ func _build_robe_mesh() -> void:
 			tris.append(PackedInt32Array([a, a + 1, a + cols]))
 			tris.append(PackedInt32Array([a + 1, a + cols + 1, a + cols]))
 	var mesh := Polygon2D.new()
-	mesh.texture = load("res://assets/characters/lux/rig/body.png")
+	mesh.texture = lux_texture("rig/body.png")
 	mesh.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mesh.polygon = points
 	mesh.uv = points
@@ -195,9 +223,12 @@ func _update_lux_sprite() -> void:
 	_pose_sprite.visible = is_lux and pose != ""
 	if pose != "":
 		if not _pose_textures.has(pose):
-			_pose_textures[pose] = load(
-				"res://assets/characters/lux/%s.png" % pose)
+			_pose_textures[pose] = lux_texture("%s.png" % pose)
 		_pose_sprite.texture = _pose_textures[pose]
+		if _pose_sprite.texture == null:
+			# Pose art missing: show the rig instead of an empty pet.
+			_pose_sprite.visible = false
+			_rig.visible = is_lux
 
 
 ## Damped spring toward a moving target: gives lanterns/hat/hem their

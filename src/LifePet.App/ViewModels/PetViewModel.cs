@@ -236,8 +236,11 @@ public sealed partial class PetViewModel : ObservableObject
         }
         if (_pet.State.Location == PetLocation.Home)
         {
-            // Whistling on the desktop calls the pet out of its house.
-            _pet.SetLocation(PetLocation.OutsideDesktop);
+            // Whistling on the desktop calls the pet out of its house;
+            // Core guarantees the body is visible afterwards.
+            var (location, _) =
+                LocationRules.WhistleDesktop(_pet.State.Location);
+            _pet.SetLocation(location);
             Say("msg.cameOutside");
             Refresh();
             return;
@@ -596,13 +599,20 @@ public sealed partial class PetViewModel : ObservableObject
         ShowLock(target, LockKind.ManualLock, "lock.reason.manual");
     }
 
-    /// <summary>Lux-only magic sparkle burst on the desktop.</summary>
+    private int _sparkleBurst;
+
+    /// <summary>Lux-only magic sparkle burst on the desktop. A
+    /// generation counter keeps overlapping bursts (whistle right
+    /// after a commit) from switching each other off mid-animation;
+    /// the last burst always restores the plain full-opacity art.</summary>
     private async void BurstSparkles()
     {
         if (!IsLux) return;
+        var burst = ++_sparkleBurst;
         SparklesVisible = true;
         await Task.Delay(1100);
-        SparklesVisible = false;
+        if (burst == _sparkleBurst)
+            SparklesVisible = false;
     }
 
     /// <summary>Character-flavored speech: Lux speaks like a wise star-mage sovereign,
@@ -732,7 +742,7 @@ public sealed partial class PetViewModel : ObservableObject
     private void Refresh()
     {
         var state = _pet.State;
-        IsAtHome = state.Location == PetLocation.Home;
+        IsAtHome = !LocationRules.IsDesktopBodyVisible(state.Location);
         CharacterId = CharacterRegistry.Selected(state).Id;
         var condition = _pet.Condition;
         ConditionValue = condition;

@@ -130,6 +130,14 @@ public partial class PetWindow : Window
 
     private void RebuildCharacterArt()
     {
+        // Whistle/blink/sparkle rebuilds must always land on a fully
+        // visible body (v0.0.10: Lux turned invisible, only eyes left).
+        CharacterHost.Opacity = 1;
+        CharacterHost.Visibility = Visibility.Visible;
+        PetBody.Opacity = 1;
+        if (FlipTransform.ScaleX == 0) FlipTransform.ScaleX = 1;
+        if (SquashTransform.ScaleX == 0) SquashTransform.ScaleX = 1;
+        if (SquashTransform.ScaleY == 0) SquashTransform.ScaleY = 1;
         CharacterHost.Content = CharacterArt.Build(
             _viewModel.CharacterId,
             _viewModel.ConditionValue,
