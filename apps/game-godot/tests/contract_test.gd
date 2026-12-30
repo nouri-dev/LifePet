@@ -1,0 +1,116 @@
+extends SceneTree
+
+## Headless contract test: Godot appends intents and displays the
+## brain's result; it computes NO pet rules.
+## Run: godot --headless --path apps/game-godot \
+##        --script res://tests/contract_test.gd
+## Prints LIFEPET_CONTRACT_TEST_PASS and exits 0 on success.
+
+const StateStoreScript := preload("res://scripts/state_store.gd")
+
+var _failures := 0
+
+
+func _check(condition: bool, label: String) -> void:
+	if condition:
+		print("PASS ", label)
+	else:
+		_failures += 1
+		printerr("FAIL ", label)
+
+
+func _init() -> void:
+	var dir := OS.get_user_data_dir().path_join("lifepet-contract-test")
+	DirAccess.make_dir_recursive_absolute(dir)
+	var state_path := dir.path_join("state.json")
+	var intents_path := dir.path_join("intents.jsonl")
+	for p in [state_path, intents_path]:
+		if FileAccess.file_exists(p):
+			DirAccess.remove_absolute(p)
+
+	# A state file as the brain would write it: pet outside, sulking.
+	# The shell must not decide anything from these numbers.
+	var state_file := FileAccess.open(state_path, FileAccess.WRITE)
+	state_file.store_string(JSON.stringify({
+		"State": {"Name": "Pixel", "Health": 80, "Hunger": 95,
+			"Happiness": 5, "Energy": 10, "Level": 1,
+			"Location": "OutsideDesktop"},
+		"Settings": {"Language": "en"},
+	}))
+	state_file.close()
+	OS.set_environment("LIFEPET_STATE", state_path)
+
+	var store: RefCounted = StateStoreScript.new()
+	_check(store.loaded, "state loaded")
+	_check(store.location() == "OutsideDesktop", "location read")
+	_check(not store.has_method("whistle_home_outcome"),
+		"no mirrored whistle rule in shell")
+	_check(not store.has_method("set_location"),
+		"shell cannot write location directly")
+
+	# Whistle button equivalent: append an intent, nothing else changes.
+	var id: String = store.append_intent("whistle_home")
+	_check(id != "", "intent id returned")
+	_check(store.location() == "OutsideDesktop",
+		"appending intent does not move the pet")
+	var lines := FileAccess.get_file_as_string(intents_path).strip_edges().split("\n")
+	_check(lines.size() == 1, "one intent line written")
+	var intent: Variant = JSON.parse_string(lines[0])
+	_check(typeof(intent) == TYPE_DICTIONARY, "intent line is JSON object")
+	if typeof(intent) == TYPE_DICTIONARY:
+		_check(int(intent.get("schemaVersion", 0)) == 1, "schemaVersion 1")
+		_check(str(intent.get("id", "")) == id, "intent id matches")
+		_check(str(intent.get("type", "")) == "whistle_home", "intent type")
+		_check(str(intent.get("timestamp", "")) != "", "intent timestamp")
+
+	# Second intent appends, ids stay unique.
+	var id2: String = store.append_intent("send_outside")
+	_check(id2 != "" and id2 != id, "second intent unique id")
+	lines = FileAccess.get_file_as_string(intents_path).strip_edges().split("\n")
+	_check(lines.size() == 2, "intents append, never overwrite")
+
+	# Character picker equivalent: select_character intent carries the
+	# pack id as payload; the shell does not switch anything itself.
+	var id3: String = store.append_intent("select_character", {"characterId": "lux"})
+	_check(id3 != "" and id3 != id and id3 != id2, "third intent unique id")
+	lines = FileAccess.get_file_as_string(intents_path).strip_edges().split("\n")
+	_check(lines.size() == 3, "select_character appends")
+	var select_intent: Variant = JSON.parse_string(lines[2])
+	_check(typeof(select_intent) == TYPE_DICTIONARY, "select intent is JSON object")
+	if typeof(select_intent) == TYPE_DICTIONARY:
+		_check(str(select_intent.get("type", "")) == "select_character",
+			"select intent type")
+		_check(str(select_intent.get("characterId", "")) == "lux",
+			"select intent carries characterId")
+	_check(store.character_id() == "pixel",
+		"appending select intent does not switch character locally")
+	_check(not store.has_method("set_character"),
+		"shell cannot write character directly")
+
+	# The brain answers (refused: sulking) by writing LastIntentResult;
+	# the shell only reads and would display the reason key.
+	var data: Dictionary = JSON.parse_string(
+		FileAccess.get_file_as_string(state_path))
+	data["LastIntentResult"] = {
+		"IntentId": id, "Type": "whistle_home", "Accepted": false,
+		"ReasonKey": "game.whistle.refusesMood",
+		"Location": "OutsideDesktop",
+		"ProcessedAt": "2026-12-30T18:00:00+03:30",
+	}
+	var out := FileAccess.open(state_path, FileAccess.WRITE)
+	out.store_string(JSON.stringify(data))
+	out.close()
+
+	store.reload()
+	var result: Dictionary = store.last_intent_result()
+	_check(str(result.get("IntentId", "")) == id, "result id read back")
+	_check(not bool(result.get("Accepted", true)), "refusal read back")
+	_check(str(result.get("ReasonKey", "")) == "game.whistle.refusesMood",
+		"reason key read back for display")
+
+	if _failures == 0:
+		print("LIFEPET_CONTRACT_TEST_PASS")
+		quit(0)
+	else:
+		printerr("LIFEPET_CONTRACT_TEST_FAIL ", _failures)
+		quit(1)

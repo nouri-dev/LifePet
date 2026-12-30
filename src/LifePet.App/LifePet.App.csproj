@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LifePet.App</RootNamespace>
+    <Version>0.0.7</Version>
+    <AssemblyVersion>0.0.7.0</AssemblyVersion>
+    <FileVersion>0.0.7.0</FileVersion>
+    <!-- Lets the project restore/build-check on non-Windows machines too;
+         the app itself runs on Windows. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Hardcodet.NotifyIcon.Wpf" Version="2.0.1" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.16" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LifePet.Core\LifePet.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- One JSON file per language; adding a language = adding one file here. -->
+    <EmbeddedResource Include="Resources\*.json" />
+    <!-- Painted Lux sprites + layered rig (source of truth in repo
+         assets/; linked here so the published app embeds them). -->
+    <Resource Include="..\..\assets\characters\lux\*.png"
+              Link="Assets\Characters\Lux\%(Filename)%(Extension)" />
+    <Resource Include="..\..\assets\characters\lux\rig\*.png"
+              Link="Assets\Characters\Lux\Rig\%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

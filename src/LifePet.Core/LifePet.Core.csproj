@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>LifePet.Core</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- SQLite history. Direct SQL, no ORM: one append/query/export table
+         does not need EF Core. See History.cs. -->
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.1" />
+    <!-- Pin the native SQLite bundle past GHSA-2m69-gcr7-jv3q. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.1" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,24 @@
+<Window x:Class="LifePet.App.Views.CharacterPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="LifePet"
+        Width="1060" Height="660"
+        WindowStartupLocation="CenterScreen"
+        Background="#141B2E">
+    <Grid Margin="22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="TitleText" Grid.Row="0" FontSize="30" FontWeight="Bold"
+                   Foreground="White" HorizontalAlignment="Center" />
+        <TextBlock x:Name="SubtitleText" Grid.Row="1" FontSize="15"
+                   Foreground="#C7D2E8" HorizontalAlignment="Center"
+                   TextWrapping="Wrap" Margin="30,8,30,16" TextAlignment="Center" />
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <WrapPanel x:Name="CardsPanel" HorizontalAlignment="Center" />
+        </ScrollViewer>
+    </Grid>
+</Window>

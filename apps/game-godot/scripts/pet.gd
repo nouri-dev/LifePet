@@ -1,0 +1,788 @@
+class_name Pet
+extends Node2D
+
+## Character renderer for the game world. Lux uses painted sprite art:
+## a layered rig (hat/head/body/arms/lanterns/feet-hem/sparkles, pivots
+## in assets/characters/lux/rig.json) assembled as a Node2D hierarchy
+## and animated part by part (breathing, hat lag, lantern float/swing
+## + glow pulse, arm swing while walking, robe sway, head tilt, blink
+## eyelids, jump squash-stretch from the house tween), plus pose
+## sprites for work/sleep/happy/hungry/sick/critical/dead/mischief/
+## lock/whistle-run. Other packs are vector-drawn for now (fallback).
+## Local space matches the WPF art: 180x200, center x=90, ground
+## y=188; the house scales this node up. See docs/characters-fa.md.
+
+var character_id := "pixel"
+var mood := "happy" # happy | hungry | sick | critical | dead | sleepy
+var blink := 0.0
+var facing := 1.0
+var walking := false
+var back_view := false
+var working := false
+
+var _blink_timer := 0.0
+var _time := 0.0
+var _base_scale := Vector2.ONE
+
+# Lux painted sprite rig (512 canvas scaled into 180x200 local space).
+const SPRITE_SCALE := 0.37
+const RIG_LAYERS := [
+	["lantern-left", Vector2(142, 148)], ["lantern-right", Vector2(366, 182)],
+	["body", Vector2(256, 492)], ["feet-hem", Vector2(256, 468)],
+	["arm-left", Vector2(208, 272)], ["arm-right", Vector2(318, 272)],
+	["head", Vector2(256, 228)], ["hat", Vector2(256, 142)],
+	["sparkles", Vector2(256, 256)],
+]
+const POSE_FOR_MOOD := {
+	"dead": "dead", "critical": "critical", "sick": "sick",
+	"hungry": "hungry", "sleepy": "sleep",
+}
+var _rig: Node2D
+var _rig_parts: Dictionary = {}
+var _pose_sprite: Sprite2D
+var _eyelids: Array[Polygon2D] = []
+var _pose_textures: Dictionary = {}
+
+
+func _ready() -> void:
+	_base_scale = scale
+	_build_lux_sprite()
+
+
+func _build_lux_sprite() -> void:
+	_rig = Node2D.new()
+	_rig.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
+	_rig.position = Vector2(90 - 256 * SPRITE_SCALE, 188 - 492 * SPRITE_SCALE)
+	add_child(_rig)
+	for entry in RIG_LAYERS:
+		var part := Node2D.new()
+		part.position = entry[1]
+		var sprite := Sprite2D.new()
+		sprite.centered = false
+		sprite.position = -entry[1]
+		sprite.texture = load("res://assets/characters/lux/rig/%s.png" % entry[0])
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		part.add_child(sprite)
+		_rig.add_child(part)
+		_rig_parts[entry[0]] = part
+	# Blink eyelids over the amber eyes (head-local, follows head part).
+	for eye_x in [218.0, 294.0]:
+		var lid := Polygon2D.new()
+		var points := PackedVector2Array()
+		for i in range(20):
+			var a := TAU * float(i) / 20.0
+			points.append(Vector2(cos(a) * 27, sin(a) * 30))
+		lid.polygon = points
+		lid.color = Color(0.96, 0.93, 0.88)
+		lid.position = Vector2(eye_x, 168) - Vector2(256, 228)
+		lid.scale = Vector2(1, 0.02)
+		_rig_parts["head"].add_child(lid)
+		_eyelids.append(lid)
+	_pose_sprite = Sprite2D.new()
+	_pose_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
+	_pose_sprite.position = Vector2(90, 188 - 256 * SPRITE_SCALE)
+	_pose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	add_child(_pose_sprite)
+	_update_lux_sprite()
+
+
+func _lux_pose() -> String:
+	if walking:
+		return "" # rig-animated walk, never a sliding static image
+	if mood in POSE_FOR_MOOD:
+		return POSE_FOR_MOOD[mood]
+	if working:
+		return "work"
+	return ""
+
+
+func _update_lux_sprite() -> void:
+	if _rig == null:
+		return
+	var is_lux := character_id == "lux"
+	var pose := _lux_pose() if is_lux else ""
+	_rig.visible = is_lux and pose == ""
+	_pose_sprite.visible = is_lux and pose != ""
+	if pose != "":
+		if not _pose_textures.has(pose):
+			_pose_textures[pose] = load(
+				"res://assets/characters/lux/%s.png" % pose)
+		_pose_sprite.texture = _pose_textures[pose]
+
+
+func _animate_lux_rig() -> void:
+	if _rig == null or not _rig.visible:
+		return
+	var t := _time
+	var walk_phase := sin(t * 9.0)
+	var swing := 0.30 if walking else 0.10
+	_rig_parts["arm-left"].rotation = walk_phase * swing
+	_rig_parts["arm-right"].rotation = -walk_phase * swing
+	_rig_parts["body"].rotation = sin(t * (9.0 if walking else 2.6)) * (0.028 if walking else 0.014)
+	_rig_parts["body"].scale = Vector2(1, 1 + sin(t * 2.6) * 0.012) # breathing
+	_rig_parts["feet-hem"].rotation = sin(t * 9.0 - 0.5) * (0.05 if walking else 0.015)
+	_rig_parts["head"].rotation = sin(t * (9.0 if walking else 1.9)) * (0.05 if walking else 0.035)
+	# Hat lag: follows the head a beat late, tilts when sleepy.
+	_rig_parts["hat"].rotation = sin(t * (9.0 if walking else 1.9) - 0.8) * 0.06
+	for i in range(2):
+		var name := "lantern-left" if i == 0 else "lantern-right"
+		var part: Node2D = _rig_parts[name]
+		var pivot: Vector2 = RIG_LAYERS[i][1]
+		part.position = pivot + Vector2(
+			sin(t * 2.1 + i * 1.7) * 5.0,
+			sin(t * 2.6 + i * 2.2) * (9.0 if walking else 6.0))
+		part.rotation = sin(t * 2.3 + i * 1.9) * (0.16 if walking else 0.10)
+		var glow := 0.92 + 0.14 * (0.5 + 0.5 * sin(t * 3.4 + i * 2.0))
+		part.modulate = Color(glow, glow, glow) if working else Color(0.96, 0.96, 0.96)
+	var sparkles: Node2D = _rig_parts["sparkles"]
+	sparkles.visible = working
+	sparkles.modulate.a = 0.55 + 0.45 * sin(t * 4.2)
+	sparkles.rotation = sin(t * 1.4) * 0.04
+	for lid in _eyelids:
+		lid.scale.y = 1.0 if blink > 0.5 else 0.02
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	_blink_timer += delta
+	if _blink_timer > 3.4:
+		_blink_timer = 0.0
+	blink = 1.0 if _blink_timer < 0.14 else 0.0
+	# Squash-and-stretch breathing / walk bounce.
+	var speed := 9.0 if walking else 2.6
+	var amp := 0.055 if walking else 0.028
+	var squash := sin(_time * speed) * amp
+	scale = Vector2(_base_scale.x * facing * (1.0 - squash * 0.7),
+		_base_scale.y * (1.0 + squash))
+	_update_lux_sprite()
+	_animate_lux_rig()
+	queue_redraw()
+
+
+func set_character(id: String) -> void:
+	if id != character_id:
+		character_id = id
+		queue_redraw()
+
+
+func set_mood_from_state(state: Dictionary) -> void:
+	character_id = str(state.get("CharacterId", "pixel"))
+	if bool(state.get("IsDead", false)):
+		mood = "dead"
+	elif float(state.get("Health", 80)) < 35.0:
+		mood = "critical"
+	elif float(state.get("Hunger", 30)) >= 85.0:
+		mood = "sick"
+	elif float(state.get("Hunger", 30)) >= 70.0:
+		mood = "hungry"
+	elif float(state.get("Energy", 80)) < 25.0:
+		mood = "sleepy"
+	else:
+		mood = "happy"
+	working = mood == "happy" and float(state.get("Happiness", 70)) >= 85.0
+	queue_redraw()
+
+
+func _gray() -> float:
+	match mood:
+		"dead": return 0.85
+		"sick", "critical": return 0.45
+		"hungry": return 0.15
+		_: return 0.0
+
+
+func _c(hex: String) -> Color:
+	var col := Color.html(hex)
+	var g := _gray()
+	if g > 0.0:
+		var lum := col.r * 0.35 + col.g * 0.5 + col.b * 0.15
+		col = col.lerp(Color(lum, lum, lum, col.a), g)
+	return col
+
+
+func _bob() -> float:
+	return sin(_time * (9.0 if walking else 2.6)) * (3.0 if walking else 1.6)
+
+
+func _draw() -> void:
+	# Contact shadow (soft, layered).
+	_ellipse(Vector2(90, 191), Vector2(56, 10), Color(0, 0, 0, 0.10))
+	_ellipse(Vector2(90, 190), Vector2(44, 8), Color(0, 0, 0, 0.16))
+	match character_id:
+		"lux":
+			pass # painted sprite rig / pose sprite (child nodes)
+		"bolt": _draw_bolt()
+		"ember": _draw_ember()
+		_: _draw_pixel()
+	if mood == "sleepy":
+		_draw_zzz()
+	elif mood in ["sick", "critical"]:
+		_draw_cross(Vector2(150, 26), Color(0.75, 0.22, 0.17))
+
+
+# ---------------------------------------------------------------- Pixel
+
+func _draw_pixel() -> void:
+	var b := _bob()
+	var fur := _c("#58C94C")
+	var fur_dark := _c("#2F7D3B")
+	var cream := _c("#EAF7D2")
+	var outline := _c("#1E3A24")
+	# Striped tail, swaying.
+	var sway := sin(_time * 2.2) * 6.0
+	_poly([Vector2(132, 170 + b), Vector2(168 + sway, 150 + b),
+		Vector2(166 + sway, 106 + b), Vector2(148 + sway, 84 + b),
+		Vector2(138 + sway, 98 + b), Vector2(144 + sway, 122 + b),
+		Vector2(124, 154 + b)], fur, outline)
+	_line([Vector2(144 + sway, 98 + b), Vector2(158 + sway, 94 + b),
+		Vector2(165 + sway, 102 + b)], fur_dark, 5)
+	_line([Vector2(146 + sway, 122 + b), Vector2(158 + sway, 118 + b),
+		Vector2(165 + sway, 126 + b)], fur_dark, 5)
+	_ellipse(Vector2(150 + sway, 90 + b), Vector2(10, 8), cream)
+	if back_view:
+		_draw_pixel_back(b, fur, fur_dark, outline)
+		return
+	# Ears + inner ears.
+	for side: float in [-1.0, 1.0]:
+		var cx := 90.0 + side * 40.0
+		_poly([Vector2(cx - side * 20, 68 + b), Vector2(cx + side * 2, 20 + b),
+			Vector2(cx + side * 24, 62 + b), Vector2(cx + side * 10, 54 + b),
+			Vector2(cx + side * 16, 68 + b)], fur, outline)
+		_poly([Vector2(cx - side * 6, 60 + b), Vector2(cx + side * 3, 34 + b),
+			Vector2(cx + side * 13, 56 + b)], _c("#FFB3C1"))
+	# Body with shading + belly.
+	_ellipse(Vector2(90, 120 + b), Vector2(62, 66), fur, outline)
+	_ellipse(Vector2(74, 96 + b), Vector2(38, 40), Color(1, 1, 1, 0.14))
+	_ellipse(Vector2(90, 148 + b), Vector2(36, 34), cream)
+	_ellipse(Vector2(90, 142 + b), Vector2(22, 20), _c("#D8F0B8"))
+	for dx: float in [-16.0, 0.0, 16.0]:
+		_line([Vector2(90 + dx, 54 + b), Vector2(93 + dx, 64 + b),
+			Vector2(90 + dx, 72 + b)], fur_dark, 4)
+	for side: float in [-1.0, 1.0]:
+		_poly([Vector2(90 + side * 58, 106 + b), Vector2(90 + side * 74, 114 + b),
+			Vector2(90 + side * 58, 122 + b), Vector2(90 + side * 70, 130 + b),
+			Vector2(90 + side * 54, 134 + b)], fur, outline)
+	# Leaf sprout.
+	var sprout_bob := sin(_time * 2.6 + 1.0) * 2.0
+	_line([Vector2(90, 56 + b), Vector2(96, 34 + b + sprout_bob)], fur_dark, 3.4)
+	_poly([Vector2(96, 34 + b + sprout_bob), Vector2(116, 20 + b + sprout_bob),
+		Vector2(124, 32 + b + sprout_bob), Vector2(112, 46 + b + sprout_bob)],
+		_c("#4CC94C"), outline)
+	_poly([Vector2(94, 36 + b + sprout_bob), Vector2(78, 20 + b + sprout_bob),
+		Vector2(68, 30 + b + sprout_bob), Vector2(78, 46 + b + sprout_bob)],
+		_c("#7ED957"), outline)
+	# Face.
+	_ellipse(Vector2(48, 114 + b), Vector2(11, 7), Color(1, 0.56, 0.64, 0.4))
+	_ellipse(Vector2(132, 114 + b), Vector2(11, 7), Color(1, 0.56, 0.64, 0.4))
+	_eyes(66, 114, 98 + b, Color.html("#14202A"))
+	_poly([Vector2(84, 110 + b), Vector2(96, 110 + b), Vector2(90, 117 + b)],
+		_c("#FF7D9C"), outline)
+	_mouth(90, 120 + b, Color.html("#14202A"))
+	for side: float in [-1.0, 1.0]:
+		for i in range(3):
+			_line([Vector2(90 + side * 30, 108 + i * 7 + b),
+				Vector2(90 + side * 52, 104 + i * 8 + b),
+				Vector2(90 + side * 66, 100 + i * 10 + b)], outline, 1.6)
+	# Feet with paw pads; walk swing.
+	var swing := sin(_time * 9.0) * 7.0 if walking else 0.0
+	for side: float in [-1.0, 1.0]:
+		var fx := 90.0 + side * 34.0 + (swing if side < 0 else -swing)
+		_ellipse(Vector2(fx, 184), Vector2(20, 10), fur, outline)
+		_ellipse(Vector2(fx, 186), Vector2(7, 4), _c("#FFB3C1"))
+		for toe: float in [-9.0, 0.0, 9.0]:
+			_ellipse(Vector2(fx + toe, 180), Vector2(3.2, 2.6), _c("#FFB3C1"))
+
+
+func _draw_pixel_back(b: float, fur: Color, fur_dark: Color, outline: Color) -> void:
+	for side: float in [-1.0, 1.0]:
+		var cx := 90.0 + side * 40.0
+		_poly([Vector2(cx - side * 20, 68 + b), Vector2(cx + side * 2, 20 + b),
+			Vector2(cx + side * 24, 62 + b)], fur_dark, outline)
+	_ellipse(Vector2(90, 120 + b), Vector2(62, 66), fur, outline)
+	for i in range(3):
+		_line([Vector2(58, 92 + i * 26 + b), Vector2(90, 100 + i * 26 + b),
+			Vector2(122, 92 + i * 26 + b)], fur_dark, 5)
+	_line([Vector2(90, 56 + b), Vector2(96, 36 + b)], fur_dark, 3.4)
+	_ellipse(Vector2(108, 32 + b), Vector2(13, 7), _c("#4CC94C"), outline)
+	for side: float in [-1.0, 1.0]:
+		_ellipse(Vector2(90 + side * 34, 184), Vector2(20, 10), fur, outline)
+
+
+# ------------------------------------------------------------------ Lux
+# Original LifePet design: friendly white skull, thin gold forehead
+# crack, amber glowing eyes, crescent-moon hairpin, bent deep-violet
+# wizard hat with teal band + gold star charms, teal/violet robe with
+# silver star-moon trim and crescent clasp, two floating cyan paper
+# lanterns, skeletal hands. Back view carries a crescent emblem.
+
+func _draw_lux() -> void:
+	var b := _bob() * 0.6
+	var robe := _c("#5B2EA6")
+	var robe_light := _c("#6D3BC2")
+	var robe_dark := _c("#341A6B")
+	var teal := _c("#0E7C86")
+	var silver := _c("#C9D4E8")
+	var gold := _c("#E8B93C")
+	var bone := _c("#F7F2E7")
+	var outline := _c("#241243")
+	# Floating paper lanterns (glow while working).
+	for side: float in [-1.0, 1.0]:
+		_lantern(Vector2(90 + side * 66, 92 + b +
+			sin(_time * 2.4 + (1.2 if side > 0 else 0.0)) * 3.5))
+	# Robe: violet outer, teal inner panel, silver star-moon trim.
+	_poly([Vector2(50, 98 + b), Vector2(90, 82 + b), Vector2(130, 98 + b),
+		Vector2(144, 184), Vector2(90, 196), Vector2(36, 184)], robe, outline)
+	_poly([Vector2(72, 106 + b), Vector2(90, 98 + b), Vector2(108, 106 + b),
+		Vector2(118, 186), Vector2(90, 192), Vector2(62, 186)], teal, outline)
+	_line([Vector2(40, 178), Vector2(90, 190), Vector2(140, 178)], silver, 3.4)
+	for spot in [Vector2(58, 152), Vector2(124, 144), Vector2(90, 170),
+			Vector2(66, 124), Vector2(116, 122)]:
+		_star(spot + Vector2(0, b if spot.y < 160 else 0), 6, silver)
+	_crescent(Vector2(108, 164), 8, silver, teal)
+	if back_view:
+		_draw_lux_back(b, robe, robe_dark, teal, silver, gold, bone, outline)
+		return
+	# Crescent clasp (star core).
+	if working:
+		_ellipse(Vector2(90, 110 + b), Vector2(16, 16), Color(1, 0.77, 0.24, 0.35))
+	_crescent(Vector2(90, 110 + b), 11, gold, robe_light)
+	_star(Vector2(102, 102 + b), 5, gold)
+	# Sleeves + skeletal hands.
+	for side: float in [-1.0, 1.0]:
+		var swing := sin(_time * 9.0) * 5.0 if walking else 0.0
+		var hand := Vector2(90 + side * 52, 152 + b + (swing if side < 0 else -swing))
+		_poly([Vector2(90 + side * 34, 100 + b), Vector2(90 + side * 64, 108 + b),
+			Vector2(90 + side * 60, 144 + b), Vector2(90 + side * 44, 154 + b),
+			Vector2(90 + side * 36, 142 + b)], robe_light, outline)
+		draw_arc(Vector2(90 + side * 52, 144 + b), 11, 0, TAU, 28, silver, 3.6, true)
+		_skeletal_hand(hand, side)
+	# Friendly round skull.
+	_poly([Vector2(54, 70 + b), Vector2(58, 40 + b), Vector2(90, 30 + b),
+		Vector2(122, 40 + b), Vector2(126, 70 + b), Vector2(112, 100 + b),
+		Vector2(106, 112 + b), Vector2(90, 119 + b), Vector2(74, 112 + b),
+		Vector2(68, 100 + b)], bone, outline)
+	_ellipse(Vector2(72, 48 + b), Vector2(18, 12), Color(1, 1, 1, 0.35))
+	# Thin gold forehead crack (signature).
+	_line([Vector2(76, 36 + b), Vector2(80, 46 + b), Vector2(75, 54 + b),
+		Vector2(79, 62 + b)], _c("#D9A62E"), 2)
+	# Crescent-moon hairpin.
+	_crescent(Vector2(118, 58 + b), 9, gold, bone)
+	_star(Vector2(124, 70 + b), 4.5, gold)
+	# Big round eye sockets with amber glow.
+	for side: float in [-1.0, 1.0]:
+		var ex := 90.0 + side * 18.0
+		_ellipse(Vector2(ex, 70 + b), Vector2(13, 15), Color.html("#1E1430"))
+		if mood != "dead" and blink < 0.5:
+			if working:
+				_ellipse(Vector2(ex, 70 + b), Vector2(10, 11), Color(1, 0.69, 0.23, 0.35))
+			_ellipse(Vector2(ex, 70 + b), Vector2(6.5, 7.5), _c("#F59E0B"))
+			draw_circle(Vector2(ex - 2, 67 + b), 2, Color.WHITE)
+		else:
+			_line([Vector2(ex - 8, 72 + b), Vector2(ex, 77 + b),
+				Vector2(ex + 8, 72 + b)], Color.html("#5A4A72"), 2.8)
+	_poly([Vector2(90, 82 + b), Vector2(86, 91 + b), Vector2(94, 91 + b)],
+		Color.html("#1E1430"))
+	# Friendly toothy smile.
+	var grin := 0.0 if mood in ["dead", "sick", "critical"] else 2.0 if mood == "hungry" else 5.0
+	_poly([Vector2(74, 98 + b), Vector2(90, 104 + grin + b), Vector2(106, 98 + b),
+		Vector2(104, 108 + b), Vector2(90, 113 + b), Vector2(76, 108 + b)],
+		Color.html("#3A2A52"), outline)
+	for i in range(5):
+		var tx := 79.0 + i * 4.8
+		draw_rect(Rect2(tx, 99 + sin(float(i) / 4.0 * PI) * grin * 0.4 + b, 4, 6),
+			_c("#FFFFFF"))
+	_ellipse(Vector2(60, 90 + b), Vector2(8, 5), Color(1, 0.7, 0.76, 0.35))
+	_ellipse(Vector2(120, 90 + b), Vector2(8, 5), Color(1, 0.7, 0.76, 0.35))
+	_draw_wizard_hat(b, teal, silver, gold, outline)
+	for side: float in [-1.0, 1.0]:
+		var fx := 90.0 + side * 26.0
+		_ellipse(Vector2(fx, 190), Vector2(13, 5), bone, outline)
+		for toe: float in [-7.0, 0.0, 7.0]:
+			_line([Vector2(fx + toe, 188), Vector2(fx + toe, 193)], _c("#9A927E"), 1.8)
+
+
+func _draw_lux_back(b: float, robe: Color, robe_dark: Color, teal: Color,
+		silver: Color, gold: Color, bone: Color, outline: Color) -> void:
+	# Back view: robe back with big crescent emblem and star trim,
+	# lanterns at the sides, wizard hat from behind.
+	_poly([Vector2(50, 96 + b), Vector2(90, 76 + b), Vector2(130, 96 + b),
+		Vector2(142, 184), Vector2(90, 196), Vector2(38, 184)], robe, outline)
+	_line([Vector2(48, 108 + b), Vector2(90, 124 + b), Vector2(132, 108 + b)],
+		silver, 4)
+	_crescent(Vector2(90, 148 + b), 20, gold, robe)
+	_star(Vector2(112, 134 + b), 7, gold)
+	for spot in [Vector2(60, 140), Vector2(122, 162), Vector2(64, 168)]:
+		_star(spot + Vector2(0, b), 6, silver)
+	_line([Vector2(58, 130 + b), Vector2(54, 182)], robe_dark, 3.4)
+	_line([Vector2(122, 130 + b), Vector2(126, 182)], robe_dark, 3.4)
+	_line([Vector2(40, 180), Vector2(90, 192), Vector2(140, 180)], silver, 3.4)
+	for side: float in [-1.0, 1.0]:
+		_skeletal_hand(Vector2(90 + side * 56, 156 + b), side)
+	# Hood/back of skull under the hat.
+	_poly([Vector2(56, 78 + b), Vector2(62, 44 + b), Vector2(90, 34 + b),
+		Vector2(118, 44 + b), Vector2(124, 78 + b), Vector2(112, 100 + b),
+		Vector2(68, 100 + b)], robe_dark, outline)
+	_crescent(Vector2(90, 72 + b), 10, silver, robe_dark)
+	_draw_wizard_hat(b, teal, silver, gold, outline)
+	for side: float in [-1.0, 1.0]:
+		_ellipse(Vector2(90 + side * 26, 190), Vector2(13, 5), bone, outline)
+
+
+func _draw_wizard_hat(b: float, teal: Color, silver: Color, gold: Color,
+		outline: Color) -> void:
+	# Bent violet wizard hat: drooping tip, teal band, star charms.
+	var tilt := -0.19 if mood == "sleepy" else sin(_time * 1.8) * 0.02
+	var pivot := Vector2(90, 50 + b)
+	var cone: Array[Vector2] = []
+	for p in [Vector2(52, 46), Vector2(58, 12), Vector2(92, 4),
+			Vector2(128, 0), Vector2(146, 22), Vector2(154, 34),
+			Vector2(142, 36), Vector2(130, 26), Vector2(118, 30),
+			Vector2(126, 46), Vector2(90, 56)]:
+		cone.append(pivot + (p + Vector2(0, b) - pivot).rotated(tilt))
+	_poly(cone, _c("#5B2EA6"), outline)
+	var band: Array[Vector2] = []
+	for p in [Vector2(56, 38), Vector2(90, 50), Vector2(124, 40),
+			Vector2(125, 48), Vector2(90, 58), Vector2(55, 47)]:
+		band.append(pivot + (p + Vector2(0, b) - pivot).rotated(tilt))
+	_poly(band, teal)
+	var star_pos := pivot + (Vector2(104, 42 + b) - pivot).rotated(tilt)
+	_star(star_pos, 7, gold)
+	_ellipse(pivot, Vector2(56, 10), _c("#45207F"), outline)
+	draw_arc(pivot + Vector2(0, 2), 54, 0.15 * PI, 0.85 * PI, 32, silver, 2.4, true)
+	# Star charm dangling from the drooping tip.
+	var tip := pivot + (Vector2(144, 36 + b) - pivot).rotated(tilt)
+	_line([tip, tip + Vector2(2, 14)], outline, 2)
+	draw_circle(tip + Vector2(1, 8), 3, _c("#17BEBB"))
+	_star(tip + Vector2(2, 22), 7, gold)
+
+
+func _lantern(center: Vector2) -> void:
+	# Floating cyan paper lantern with warm core and star tassel.
+	if working:
+		_ellipse(center, Vector2(26, 30), Color(0.09, 0.75, 0.73, 0.28))
+	_poly([center + Vector2(-11, -16), center + Vector2(0, -22),
+		center + Vector2(11, -16), center + Vector2(13, 12),
+		center + Vector2(0, 18), center + Vector2(-13, 12)],
+		_c("#CFF6FA"), _c("#241243"))
+	_line([center + Vector2(-12, -8), center + Vector2(0, -4),
+		center + Vector2(12, -8)], _c("#17BEBB"), 2)
+	_line([center + Vector2(-12, 4), center + Vector2(0, 8),
+		center + Vector2(12, 4)], _c("#17BEBB"), 2)
+	_ellipse(center + Vector2(0, -2), Vector2(5, 8), _c("#FFF3C4"))
+	_line([center + Vector2(0, -20), center + Vector2(0, -28)], _c("#241243"), 2)
+	_line([center + Vector2(0, 16), center + Vector2(0, 24)], _c("#241243"), 2)
+	_star(center + Vector2(0, 30), 6, _c("#E8B93C"))
+
+
+func _star(center: Vector2, r: float, color: Color) -> void:
+	_poly([center + Vector2(0, -r), center + Vector2(r * 0.2, -r * 0.2),
+		center + Vector2(r, 0), center + Vector2(r * 0.2, r * 0.2),
+		center + Vector2(0, r), center + Vector2(-r * 0.2, r * 0.2),
+		center + Vector2(-r, 0), center + Vector2(-r * 0.2, -r * 0.2)], color)
+
+
+func _crescent(center: Vector2, r: float, color: Color, cut: Color) -> void:
+	_ellipse(center, Vector2(r, r), color)
+	_ellipse(center + Vector2(r * 0.45, -r * 0.25),
+		Vector2(r * 0.82, r * 0.82), cut)
+
+
+func _skeletal_hand(center: Vector2, side: float) -> void:
+	var bone := _c("#F2EDE3")
+	_ellipse(center, Vector2(8, 7), bone, _c("#14101F"))
+	for i in range(4):
+		var fx := center.x + side * (2.0 + i * 3.4) - 5.0
+		_line([Vector2(fx, center.y + 5),
+			Vector2(fx + side * 2, center.y + 13),
+			Vector2(fx + side * 4, center.y + 17)], bone, 2.6)
+		draw_circle(Vector2(fx + side * 4, center.y + 17), 2, bone)
+
+
+# ----------------------------------------------------------------- Bolt
+
+func _draw_bolt() -> void:
+	var b := _bob() * 1.4 # hovering bob
+	var shell := _c("#5B9BD5")
+	var shell_light := _c("#9CC8E8")
+	var shell_dark := _c("#2C5A85")
+	var outline := _c("#16324A")
+	var accent := _c("#FFC53D")
+	_ellipse(Vector2(90, 186), Vector2(40, 10),
+		Color(1, 0.77, 0.24, 0.35) if working else Color(0.24, 0.49, 0.69, 0.20))
+	draw_arc(Vector2(90, 178), 34, 0, TAU, 40, accent, 4, true)
+	if back_view:
+		_draw_bolt_back(b, shell, shell_dark, outline, accent)
+		return
+	for side: float in [-1.0, 1.0]:
+		var hand_y := 140 + b + (sin(_time * 9.0) * 5.0 if walking else 0.0)
+		_line([Vector2(90 + side * 44, 114 + b), Vector2(90 + side * 66, 120 + b),
+			Vector2(90 + side * 62, hand_y - 8)], shell_dark, 10)
+		_ellipse(Vector2(90 + side * 62, hand_y), Vector2(10, 10), shell, outline)
+		for claw: float in [-1.0, 1.0]:
+			_line([Vector2(90 + side * 62 + claw * 4, hand_y + 8),
+				Vector2(90 + side * 62 + claw * 9, hand_y + 16),
+				Vector2(90 + side * 62 + claw * 3, hand_y + 19)], outline, 3)
+	_poly([Vector2(48, 106 + b), Vector2(52, 90 + b), Vector2(128, 90 + b),
+		Vector2(132, 106 + b), Vector2(128, 160 + b), Vector2(90, 172 + b),
+		Vector2(52, 160 + b)], shell, outline)
+	_poly([Vector2(52, 96 + b), Vector2(76, 90 + b), Vector2(72, 166 + b),
+		Vector2(52, 160 + b)], Color(1, 1, 1, 0.12))
+	_ellipse(Vector2(90, 136 + b), Vector2(30, 24), _c("#E8F1F8"), outline)
+	var chest := "#6B7280" if mood == "dead" else "#E5383B" if mood in ["sick", "critical"] \
+		else "#FFC53D" if working else "#37D67A"
+	if working:
+		_ellipse(Vector2(90, 130 + b), Vector2(17, 17), Color(1, 0.77, 0.24, 0.35))
+	_ellipse(Vector2(90, 130 + b), Vector2(11, 11), _c(chest), outline)
+	_ellipse(Vector2(86, 126 + b), Vector2(3.4, 3.4), Color(1, 1, 1, 0.9))
+	for i in range(3):
+		_line([Vector2(72, 148 + i * 6 + b), Vector2(108, 148 + i * 6 + b)],
+			shell_light, 3)
+	for side: float in [-1.0, 1.0]:
+		draw_circle(Vector2(90 + side * 38, 100 + b), 3, accent)
+		draw_circle(Vector2(90 + side * 38, 154 + b), 3, accent)
+	draw_rect(Rect2(80, 78 + b, 20, 12), shell_dark)
+	for side: float in [-1.0, 1.0]:
+		_ellipse(Vector2(90 + side * 52, 54 + b), Vector2(11, 15), shell_dark, outline)
+		_ellipse(Vector2(90 + side * 52, 54 + b), Vector2(5, 8), accent)
+	_poly([Vector2(42, 60 + b), Vector2(46, 26 + b), Vector2(90, 16 + b),
+		Vector2(134, 26 + b), Vector2(138, 60 + b), Vector2(130, 84 + b),
+		Vector2(50, 84 + b)], shell, outline)
+	_line([Vector2(54, 32 + b), Vector2(90, 22 + b), Vector2(126, 32 + b)],
+		_c("#E8F1F8"), 5)
+	_poly([Vector2(56, 60 + b), Vector2(58, 34 + b), Vector2(90, 30 + b),
+		Vector2(122, 34 + b), Vector2(124, 60 + b), Vector2(116, 78 + b),
+		Vector2(64, 78 + b)], Color.html("#12202F"), outline)
+	_pixel_face(b)
+	var tip := Vector2(97, 4 + b + sin(_time * 3.2) * 2.0)
+	_line([Vector2(90, 18 + b), Vector2(90, 8 + b), tip], shell_dark, 4)
+	if working:
+		_ellipse(tip, Vector2(12, 12), Color(1, 0.77, 0.24, 0.35))
+	_ellipse(tip, Vector2(7, 7), _c("#6B7280" if mood == "dead" else "#FFC53D"), outline)
+
+
+func _draw_bolt_back(b: float, shell: Color, shell_dark: Color,
+		outline: Color, accent: Color) -> void:
+	_poly([Vector2(48, 106 + b), Vector2(52, 90 + b), Vector2(128, 90 + b),
+		Vector2(132, 106 + b), Vector2(128, 160 + b), Vector2(90, 172 + b),
+		Vector2(52, 160 + b)], shell, outline)
+	draw_rect(Rect2(64, 104 + b, 52, 44), shell_dark)
+	for i in range(4):
+		_line([Vector2(70, 112 + i * 9 + b), Vector2(110, 112 + i * 9 + b)],
+			_c("#9CC8E8"), 3.4)
+	_poly([Vector2(42, 60 + b), Vector2(46, 26 + b), Vector2(90, 16 + b),
+		Vector2(134, 26 + b), Vector2(138, 60 + b), Vector2(130, 84 + b),
+		Vector2(50, 84 + b)], shell, outline)
+	draw_circle(Vector2(90, 52 + b), 9, accent)
+	draw_circle(Vector2(90, 52 + b), 4.5, shell_dark)
+	_line([Vector2(90, 18 + b), Vector2(96, 6 + b)], shell_dark, 4)
+	_ellipse(Vector2(97, 5 + b), Vector2(7, 7), accent, outline)
+
+
+func _pixel_face(b: float) -> void:
+	var col := Color.html("#6B7280" if mood == "dead" else
+		"#FF8A5C" if mood in ["sick", "critical"] else "#5CF2C8")
+	if mood == "dead":
+		for ex: float in [66.0, 102.0]:
+			_line([Vector2(ex, 46 + b), Vector2(ex + 12, 58 + b)], col, 4)
+			_line([Vector2(ex + 12, 46 + b), Vector2(ex, 58 + b)], col, 4)
+		draw_rect(Rect2(84, 70 + b, 12, 4), col)
+		return
+	if mood == "sleepy" or blink > 0.5:
+		draw_rect(Rect2(66, 52 + b, 14, 4), col)
+		draw_rect(Rect2(100, 52 + b, 14, 4), col)
+		draw_rect(Rect2(86, 68 + b, 8, 4), col)
+		return
+	var eye_h := 7.0 if mood in ["sick", "critical", "hungry"] else 13.0
+	draw_rect(Rect2(68, 44 + b, 10, eye_h), col)
+	draw_rect(Rect2(102, 44 + b, 10, eye_h), col)
+	draw_rect(Rect2(70, 46 + b, 3.4, 3.4), Color.WHITE)
+	draw_rect(Rect2(104, 46 + b, 3.4, 3.4), Color.WHITE)
+	if working:
+		draw_rect(Rect2(64, 38 + b, 16, 4), col)
+		draw_rect(Rect2(100, 38 + b, 16, 4), col)
+	if mood in ["sick", "critical", "hungry"]:
+		draw_rect(Rect2(78, 70 + b, 6, 4), col)
+		draw_rect(Rect2(84, 67 + b, 12, 4), col)
+		draw_rect(Rect2(96, 70 + b, 6, 4), col)
+	else:
+		draw_rect(Rect2(76, 65 + b, 6, 4), col)
+		draw_rect(Rect2(82, 69 + b, 16, 4), col)
+		draw_rect(Rect2(98, 65 + b, 6, 4), col)
+	draw_rect(Rect2(60, 62 + b, 7, 5), Color(1, 0.56, 0.64, 0.35))
+	draw_rect(Rect2(113, 62 + b, 7, 5), Color(1, 0.56, 0.64, 0.35))
+
+
+# ---------------------------------------------------------------- Ember
+
+func _draw_ember() -> void:
+	var b := _bob()
+	var fur := _c("#E8732A")
+	var fur_light := _c("#F59A4C")
+	var cream := _c("#FFF3E4")
+	var dark := _c("#7A3B14")
+	var outline := _c("#3D2110")
+	var sway := sin(_time * 2.6) * 7.0
+	_poly([Vector2(126, 174 + b), Vector2(172 + sway, 162 + b),
+		Vector2(170 + sway, 106 + b), Vector2(144 + sway, 68 + b),
+		Vector2(126 + sway, 94 + b), Vector2(134 + sway, 126 + b),
+		Vector2(114, 162 + b)], fur, outline)
+	_poly([Vector2(144 + sway, 68 + b), Vector2(170 + sway, 106 + b),
+		Vector2(156 + sway, 98 + b), Vector2(144 + sway, 106 + b),
+		Vector2(132 + sway, 88 + b)], cream)
+	_line([Vector2(146 + sway, 126 + b), Vector2(158 + sway, 120 + b),
+		Vector2(168 + sway, 128 + b)], _c("#B44A10"), 4)
+	if back_view:
+		_draw_ember_back(b, fur, dark, outline)
+		return
+	for side: float in [-1.0, 1.0]:
+		var cx := 90.0 + side * 38.0
+		_poly([Vector2(cx - side * 22, 70 + b), Vector2(cx + side * 4, 10 + b),
+			Vector2(cx + side * 26, 64 + b)], fur, outline)
+		_poly([Vector2(cx - side * 2, 36 + b), Vector2(cx + side * 4, 10 + b),
+			Vector2(cx + side * 14, 40 + b)], dark)
+		_poly([Vector2(cx - side * 8, 62 + b), Vector2(cx + side * 3, 32 + b),
+			Vector2(cx + side * 14, 58 + b)], _c("#FFD9B3"))
+		_line([Vector2(cx + side * 4, 12 + b), Vector2(cx + side * 14, 4 + b),
+			Vector2(cx + side * 20, 8 + b)], dark, 3)
+	_ellipse(Vector2(90, 122 + b), Vector2(58, 62), fur, outline)
+	_ellipse(Vector2(72, 98 + b), Vector2(34, 38), Color(1, 1, 1, 0.13))
+	_poly([Vector2(90, 98 + b), Vector2(116, 120 + b), Vector2(108, 154 + b),
+		Vector2(90, 174 + b), Vector2(72, 154 + b), Vector2(64, 120 + b)], cream)
+	for side: float in [-1.0, 1.0]:
+		_poly([Vector2(90 + side * 52, 94 + b), Vector2(90 + side * 76, 106 + b),
+			Vector2(90 + side * 56, 114 + b), Vector2(90 + side * 72, 128 + b),
+			Vector2(90 + side * 50, 130 + b)], fur_light, outline)
+	_ellipse(Vector2(90, 110 + b), Vector2(30, 22), cream)
+	_ellipse(Vector2(48, 106 + b), Vector2(10, 6), Color(1, 0.56, 0.64, 0.35))
+	_ellipse(Vector2(132, 106 + b), Vector2(10, 6), Color(1, 0.56, 0.64, 0.35))
+	_eyes(64, 116, 90 + b, Color.html("#2A1608"), true)
+	_ellipse(Vector2(90, 104 + b), Vector2(8, 6), _c("#2A1608"))
+	_ellipse(Vector2(87, 102 + b), Vector2(2.6, 2), Color(1, 1, 1, 0.9))
+	_mouth(90, 112 + b, Color.html("#2A1608"))
+	_poly([Vector2(78, 58 + b), Vector2(86, 42 + b), Vector2(92, 56 + b),
+		Vector2(100, 42 + b), Vector2(104, 60 + b), Vector2(90, 66 + b)], fur, outline)
+	var swing := sin(_time * 9.0) * 7.0 if walking else 0.0
+	for side: float in [-1.0, 1.0]:
+		var fx := 90.0 + side * 32.0 + (swing if side < 0 else -swing)
+		_ellipse(Vector2(fx, 184), Vector2(19, 10), dark, outline)
+		for toe: float in [-8.0, 0.0, 8.0]:
+			_line([Vector2(fx + toe, 180), Vector2(fx + toe, 188)], outline, 1.8)
+
+
+func _draw_ember_back(b: float, fur: Color, dark: Color, outline: Color) -> void:
+	for side: float in [-1.0, 1.0]:
+		var cx := 90.0 + side * 38.0
+		_poly([Vector2(cx - side * 22, 70 + b), Vector2(cx + side * 4, 10 + b),
+			Vector2(cx + side * 26, 64 + b)], dark, outline)
+	_ellipse(Vector2(90, 122 + b), Vector2(58, 62), fur, outline)
+	_line([Vector2(90, 66 + b), Vector2(90, 168 + b)], _c("#B44A10"), 5)
+	for side: float in [-1.0, 1.0]:
+		_ellipse(Vector2(90 + side * 32, 184), Vector2(19, 10), dark, outline)
+
+
+# ------------------------------------------------------------- face bits
+
+func _eyes(left_x: float, right_x: float, y: float, color: Color,
+		amber := false) -> void:
+	for ex: float in [left_x, right_x]:
+		if mood == "dead":
+			_line([Vector2(ex - 7, y - 7), Vector2(ex + 7, y + 7)], color, 3.4)
+			_line([Vector2(ex + 7, y - 7), Vector2(ex - 7, y + 7)], color, 3.4)
+			continue
+		var h := 11.0 * (0.12 if blink > 0.5 else 1.0) * (0.45 if mood == "sleepy" else 1.0)
+		if amber:
+			_ellipse(Vector2(ex, y), Vector2(10, h + 2), _c("#FFB03A"), color)
+		_ellipse(Vector2(ex, y), Vector2(5.5 if amber else 8, h), color)
+		if blink < 0.5 and mood != "sleepy":
+			draw_circle(Vector2(ex + 2.6, y - 3.6), 2.8, Color.WHITE)
+			draw_circle(Vector2(ex - 2.4, y + 3), 1.6, Color(1, 1, 1, 0.7))
+		if mood in ["hungry", "sick", "critical"]:
+			_line([Vector2(ex - 10, y - 9), Vector2(ex, y - 4),
+				Vector2(ex + 10, y - 9)], color, 3)
+		if working and character_id == "lux":
+			var dir := 1.0 if ex < 90 else -1.0
+			_line([Vector2(ex - dir * 11, y - 13), Vector2(ex + dir * 10, y - 11)],
+				color, 3.2)
+
+
+func _mouth(cx: float, y: float, color: Color) -> void:
+	if mood == "dead":
+		_line([Vector2(cx - 9, y + 6), Vector2(cx + 9, y + 6)], color, 3)
+		return
+	if mood == "sleepy":
+		_ellipse(Vector2(cx, y + 6), Vector2(5, 6), color)
+		return
+	var lift := -4.0 if mood in ["sick", "critical", "hungry"] else 5.0
+	_line([Vector2(cx - 15, y + (6 if mood == "hungry" else 1)),
+		Vector2(cx - 8, y + lift + 4), Vector2(cx, y)], color, 3)
+	_line([Vector2(cx, y), Vector2(cx + 8, y + lift + 4),
+		Vector2(cx + 15, y + (6 if mood == "hungry" else 1))], color, 3)
+	if mood == "happy":
+		_poly([Vector2(cx - 8, y + 5), Vector2(cx - 3, y + 5),
+			Vector2(cx - 5.5, y + 11)], Color.WHITE, color)
+
+
+func _draw_zzz() -> void:
+	var font := ThemeDB.fallback_font
+	for i in range(3):
+		var pos := Vector2(140 + i * 13, 44 - i * 16 + sin(_time * 2.0 + i) * 2.0)
+		draw_string(font, pos, "z", HORIZONTAL_ALIGNMENT_LEFT, -1,
+			16 + i * 7, Color(0.36, 0.49, 0.69, 0.85))
+
+
+func _draw_cross(center: Vector2, color: Color) -> void:
+	draw_rect(Rect2(center + Vector2(-3, -10), Vector2(6, 20)), color)
+	draw_rect(Rect2(center + Vector2(-10, -3), Vector2(20, 6)), color)
+
+
+# --------------------------------------------------------------- helpers
+
+func _ellipse(center: Vector2, radii: Vector2, color: Color,
+		outline := Color(0, 0, 0, 0)) -> void:
+	var points := PackedVector2Array()
+	for i in range(44):
+		var a := TAU * float(i) / 44.0
+		points.append(center + Vector2(cos(a) * radii.x, sin(a) * radii.y))
+	draw_colored_polygon(points, color)
+	if outline.a > 0.0:
+		var ring := points.duplicate()
+		ring.append(points[0])
+		draw_polyline(ring, outline, 2.4, true)
+
+
+func _poly(points: Array, color: Color, outline := Color(0, 0, 0, 0)) -> void:
+	var packed := PackedVector2Array()
+	for p in points:
+		packed.append(p)
+	draw_colored_polygon(packed, color)
+	if outline.a > 0.0:
+		var ring := packed.duplicate()
+		ring.append(packed[0])
+		draw_polyline(ring, outline, 2.4, true)
+
+
+func _line(points: Array, color: Color, width: float) -> void:
+	var packed := PackedVector2Array()
+	for p in points:
+		packed.append(p)
+	draw_polyline(packed, color, width, true)
+
+
+func _draw_sparkles() -> void:
+	# Lux's magic sparkles: gold four-point stars + cyan light motes.
+	var spots := [
+		Vector2(24, 42), Vector2(156, 36), Vector2(14, 106),
+		Vector2(166, 114), Vector2(42, 152), Vector2(142, 160),
+		Vector2(90, 10), Vector2(60, 24), Vector2(124, 22),
+	]
+	for i in range(spots.size()):
+		var center: Vector2 = spots[i] + Vector2(0, sin(_time * 2.6 + float(i) * 1.7) * 3.0)
+		var r := 9.0 + 4.0 * (0.5 + 0.5 * sin(_time * 3.4 + float(i) * 2.1))
+		_poly([center + Vector2(0, -r), center + Vector2(r * 0.2, -r * 0.2),
+			center + Vector2(r, 0), center + Vector2(r * 0.2, r * 0.2),
+			center + Vector2(0, r), center + Vector2(-r * 0.2, r * 0.2),
+			center + Vector2(-r, 0), center + Vector2(-r * 0.2, -r * 0.2)],
+			Color(0.96, 0.77, 0.26, 0.92))
+		draw_circle(center, r * 0.22, Color(1.0, 0.95, 0.77))
+	for mote in [Vector2(36, 78), Vector2(150, 72), Vector2(90, 172)]:
+		_ellipse(mote, Vector2(16, 16), Color(0.09, 0.75, 0.73, 0.20))

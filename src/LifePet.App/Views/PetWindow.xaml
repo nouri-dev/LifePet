@@ -1,0 +1,145 @@
+<Window x:Class="LifePet.App.Views.PetWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:tb="http://www.hardcodet.net/taskbar"
+        Title="LifePet"
+        Width="300" Height="360"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize">
+    <Grid FlowDirection="{Binding FlowDirection}">
+        <!-- Tray icon; its menu mirrors the pet's right-click menu. -->
+        <tb:TaskbarIcon x:Name="TrayIcon"
+                        ToolTipText="{Binding Loc[tray.tooltip]}"
+                        DoubleClickCommand="{Binding WhistleCommand}">
+            <tb:TaskbarIcon.ContextMenu>
+                <ContextMenu DataContext="{Binding PlacementTarget.DataContext,
+                                   RelativeSource={RelativeSource Self}}">
+                    <MenuItem Header="{Binding Loc[menu.whistle]}" Command="{Binding WhistleCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.focus]}" Command="{Binding StartFocusCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.addProject]}" Command="{Binding AddProjectCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.settings]}" Command="{Binding OpenSettingsCommand}" />
+                    <Separator />
+                    <MenuItem Header="{Binding Loc[menu.simulateCommit]}" Command="{Binding SimulateCommitCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.simulateDay]}" Command="{Binding SimulateDayCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.lockTest]}" Command="{Binding TestLockCommand}" />
+                    <Separator />
+                    <MenuItem Header="{Binding Loc[menu.openGame]}" Command="{Binding OpenGameCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.openDiary]}" Command="{Binding OpenDiaryCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.exportHistory]}" Command="{Binding ExportHistoryCommand}" />
+                    <MenuItem Header="{Binding Loc[menu.characterCards]}" Click="CharacterCards_Click" />
+                    <MenuItem x:Name="CharacterMenuTray" Header="{Binding Loc[menu.character]}" />
+                    <MenuItem x:Name="LanguageMenuTray" Header="{Binding Loc[menu.language]}" />
+                    <MenuItem Header="{Binding Loc[menu.hardcore]}" IsCheckable="True"
+                              IsChecked="{Binding IsHardcore, Mode=TwoWay}" />
+                    <MenuItem Header="{Binding Loc[menu.sound]}" IsCheckable="True"
+                              IsChecked="{Binding SoundOn, Mode=TwoWay}" />
+                    <MenuItem Header="{Binding Loc[menu.movement]}" IsCheckable="True"
+                              IsChecked="{Binding MovementOn, Mode=TwoWay}" />
+                    <MenuItem Header="{Binding Loc[menu.mischief]}" IsCheckable="True"
+                              IsChecked="{Binding MischiefOn, Mode=TwoWay}" />
+                    <Separator />
+                    <MenuItem Header="{Binding Loc[menu.exit]}" Command="{Binding ExitCommand}" />
+                </ContextMenu>
+            </tb:TaskbarIcon.ContextMenu>
+        </tb:TaskbarIcon>
+
+        <StackPanel>
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Setter Property="Visibility" Value="Visible" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsAtHome}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </StackPanel.Style>
+            <!-- Speech bubble -->
+            <Border Background="#F2FFFFFF" CornerRadius="12" Padding="10,7" Margin="8,4"
+                    BorderBrush="#33000000" BorderThickness="1">
+                <TextBlock Text="{Binding BubbleText}" TextWrapping="Wrap"
+                           FontSize="13" Foreground="#1B2A1B" />
+            </Border>
+
+            <!-- The character, vector-drawn in CharacterArt.cs (one
+                 detailed drawing per character pack, no binary art). -->
+            <Grid x:Name="PetBody" Width="190" Height="210" HorizontalAlignment="Center"
+                  Cursor="Hand" MouseLeftButtonDown="PetBody_MouseLeftButtonDown">
+                <Grid.ContextMenu>
+                    <ContextMenu DataContext="{Binding PlacementTarget.DataContext,
+                                       RelativeSource={RelativeSource Self}}">
+                        <MenuItem Header="{Binding Loc[menu.whistle]}" Command="{Binding WhistleCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.focus]}" Command="{Binding StartFocusCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.addProject]}" Command="{Binding AddProjectCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.settings]}" Command="{Binding OpenSettingsCommand}" />
+                        <Separator />
+                        <MenuItem Header="{Binding Loc[menu.simulateCommit]}" Command="{Binding SimulateCommitCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.simulateDay]}" Command="{Binding SimulateDayCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.lockTest]}" Command="{Binding TestLockCommand}" />
+                        <Separator />
+                        <MenuItem Header="{Binding Loc[menu.openGame]}" Command="{Binding OpenGameCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.openDiary]}" Command="{Binding OpenDiaryCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.exportHistory]}" Command="{Binding ExportHistoryCommand}" />
+                        <MenuItem Header="{Binding Loc[menu.characterCards]}" Click="CharacterCards_Click" />
+                        <MenuItem x:Name="CharacterMenuPet" Header="{Binding Loc[menu.character]}" />
+                        <MenuItem x:Name="LanguageMenuPet" Header="{Binding Loc[menu.language]}" />
+                        <MenuItem Header="{Binding Loc[menu.hardcore]}" IsCheckable="True"
+                                  IsChecked="{Binding IsHardcore, Mode=TwoWay}" />
+                        <MenuItem Header="{Binding Loc[menu.sound]}" IsCheckable="True"
+                                  IsChecked="{Binding SoundOn, Mode=TwoWay}" />
+                        <MenuItem Header="{Binding Loc[menu.movement]}" IsCheckable="True"
+                                  IsChecked="{Binding MovementOn, Mode=TwoWay}" />
+                        <MenuItem Header="{Binding Loc[menu.mischief]}" IsCheckable="True"
+                                  IsChecked="{Binding MischiefOn, Mode=TwoWay}" />
+                        <Separator />
+                        <MenuItem Header="{Binding Loc[menu.exit]}" Command="{Binding ExitCommand}" />
+                    </ContextMenu>
+                </Grid.ContextMenu>
+                <Grid.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="FlipTransform" ScaleX="1" />
+                        <ScaleTransform x:Name="SquashTransform" ScaleX="1" ScaleY="1" />
+                        <TranslateTransform x:Name="BobTransform" />
+                    </TransformGroup>
+                </Grid.RenderTransform>
+                <Grid.RenderTransformOrigin>0.5,0.92</Grid.RenderTransformOrigin>
+                <Grid.Triggers>
+                    <EventTrigger RoutedEvent="Loaded">
+                        <BeginStoryboard>
+                            <Storyboard>
+                                <!-- Breathing bob + squash-and-stretch. -->
+                                <DoubleAnimation Storyboard.TargetName="BobTransform"
+                                                 Storyboard.TargetProperty="Y"
+                                                 From="0" To="-6" Duration="0:0:1.1"
+                                                 AutoReverse="True" RepeatBehavior="Forever" />
+                                <DoubleAnimation Storyboard.TargetName="SquashTransform"
+                                                 Storyboard.TargetProperty="ScaleY"
+                                                 From="1" To="1.035" Duration="0:0:1.1"
+                                                 AutoReverse="True" RepeatBehavior="Forever" />
+                                <DoubleAnimation Storyboard.TargetName="SquashTransform"
+                                                 Storyboard.TargetProperty="ScaleX"
+                                                 From="1" To="0.975" Duration="0:0:1.1"
+                                                 AutoReverse="True" RepeatBehavior="Forever" />
+                            </Storyboard>
+                        </BeginStoryboard>
+                    </EventTrigger>
+                </Grid.Triggers>
+                <ContentControl x:Name="CharacterHost" HorizontalAlignment="Center"
+                                VerticalAlignment="Bottom" IsHitTestVisible="False" />
+                <!-- status glyph (working / sleepy / sick) -->
+                <TextBlock Text="{Binding StatusGlyph}" FontSize="22"
+                           HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,6,0" />
+            </Grid>
+
+            <!-- stats -->
+            <Border Background="#CC1B2A1B" CornerRadius="10" Padding="9,5" Margin="8,2">
+                <StackPanel>
+                    <TextBlock Text="{Binding StatsLine}" Foreground="White"
+                               FontSize="12" TextAlignment="Center" />
+                    <TextBlock Text="{Binding StatsDetail}" Foreground="#CDE8CD"
+                               FontSize="11" TextAlignment="Center" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </Grid>
+</Window>

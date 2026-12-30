@@ -1,0 +1,29 @@
+; Engine configuration file.
+; LifePet game world — Godot 4.8, GDScript.
+; The desktop character/lock lives in the WPF shell (src/LifePet.App);
+; this project is the game software: house now, shop/playground/battle/
+; nature in later stages. Both share %APPDATA%/LifePet/state.json.
+
+config_version=5
+
+[application]
+
+config/name="LifePet"
+config/description="LifePet game world: the pet's house. Shares state with the WPF desktop pet."
+run/main_scene="res://scenes/house.tscn"
+config/features=PackedStringArray("4.8", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+environment/defaults/default_clear_color=Color(0.09, 0.13, 0.24, 1)

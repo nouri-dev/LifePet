@@ -1,0 +1,156 @@
+<Window x:Class="LifePet.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Loc[settings.title]}"
+        Width="640" Height="720" MinWidth="520" MinHeight="520"
+        WindowStartupLocation="CenterScreen">
+    <Grid FlowDirection="{Binding FlowDirection}" Margin="14">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="{Binding Loc[settings.title]}" FontSize="19"
+                           FontWeight="Bold" Margin="0,0,0,4" />
+                <TextBlock Text="{Binding Loc[settings.intro]}" TextWrapping="Wrap"
+                           Foreground="#445544" Margin="0,0,0,12" />
+
+                <!-- Running apps: one-click categorize -->
+                <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Content="{Binding Loc[settings.refresh]}"
+                            Command="{Binding RefreshListsCommand}" Padding="10,4" Cursor="Hand" />
+                    <TextBlock Text="{Binding Loc[settings.runningApps]}" FontSize="15"
+                               FontWeight="Bold" VerticalAlignment="Center" />
+                </DockPanel>
+                <ListBox ItemsSource="{Binding RunningApps}" MaxHeight="220"
+                         HorizontalContentAlignment="Stretch">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="2">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="{Binding DataContext.Loc[settings.category.distraction],
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.CategorizeDistractionCommand,
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" Padding="7,3" Margin="2,0" Cursor="Hand" />
+                                    <Button Content="{Binding DataContext.Loc[settings.category.work],
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.CategorizeWorkCommand,
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" Padding="7,3" Margin="2,0" Cursor="Hand" />
+                                    <Button Content="{Binding DataContext.Loc[settings.category.essential],
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.CategorizeEssentialCommand,
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" Padding="7,3" Margin="2,0" Cursor="Hand" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Display}" FontSize="13" />
+                                    <TextBlock Text="{Binding CategoryText}" FontSize="11"
+                                               Foreground="#778877" />
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Categorized apps: re-categorize / remove -->
+                <TextBlock Text="{Binding Loc[settings.categorizedApps]}" FontSize="15"
+                           FontWeight="Bold" Margin="0,14,0,6" />
+                <ListBox ItemsSource="{Binding CategorizedApps}" MaxHeight="180"
+                         HorizontalContentAlignment="Stretch">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="2">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="{Binding DataContext.Loc[settings.category.distraction],
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.CategorizeDistractionCommand,
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" Padding="7,3" Margin="2,0" Cursor="Hand" />
+                                    <Button Content="{Binding DataContext.Loc[settings.category.work],
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.CategorizeWorkCommand,
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" Padding="7,3" Margin="2,0" Cursor="Hand" />
+                                    <Button Content="{Binding DataContext.Loc[settings.category.essential],
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.CategorizeEssentialCommand,
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" Padding="7,3" Margin="2,0" Cursor="Hand" />
+                                    <Button Content="{Binding DataContext.Loc[settings.remove],
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            Command="{Binding DataContext.CategorizeNoneCommand,
+                                                RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" Padding="7,3" Margin="2,0" Cursor="Hand" />
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Display}" FontSize="13" />
+                                    <TextBlock Text="{Binding CategoryText}" FontSize="11"
+                                               Foreground="#778877" />
+                                </StackPanel>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Manual process name -->
+                <TextBlock Text="{Binding Loc[settings.manual]}" FontSize="15"
+                           FontWeight="Bold" Margin="0,14,0,6" />
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="{Binding Loc[settings.category.distraction]}"
+                                Command="{Binding ManualDistractionCommand}"
+                                Padding="8,4" Margin="2,0" Cursor="Hand" />
+                        <Button Content="{Binding Loc[settings.category.work]}"
+                                Command="{Binding ManualWorkCommand}"
+                                Padding="8,4" Margin="2,0" Cursor="Hand" />
+                        <Button Content="{Binding Loc[settings.category.essential]}"
+                                Command="{Binding ManualEssentialCommand}"
+                                Padding="8,4" Margin="2,0" Cursor="Hand" />
+                    </StackPanel>
+                    <TextBox Text="{Binding ManualProcessName, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="13" Padding="6,4" Margin="0,0,6,0"
+                             FlowDirection="LeftToRight" />
+                </DockPanel>
+                <TextBlock Text="{Binding Loc[settings.manualHint]}" FontSize="11"
+                           Foreground="#778877" Margin="0,4,0,0" />
+
+                <!-- Thresholds -->
+                <TextBlock Text="{Binding Loc[settings.thresholds]}" FontSize="15"
+                           FontWeight="Bold" Margin="0,16,0,6" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="90" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Text="{Binding Loc[settings.distractionThreshold]}"
+                               VerticalAlignment="Center" Margin="0,3" />
+                    <TextBox Grid.Row="0" Grid.Column="1" Margin="6,3"
+                             Text="{Binding DistractionThresholdText}" Padding="6,4" />
+                    <TextBlock Grid.Row="1" Text="{Binding Loc[settings.workNapIdle]}"
+                               VerticalAlignment="Center" Margin="0,3" />
+                    <TextBox Grid.Row="1" Grid.Column="1" Margin="6,3"
+                             Text="{Binding WorkNapIdleText}" Padding="6,4" />
+                    <TextBlock Grid.Row="2" Text="{Binding Loc[settings.shortFocus]}"
+                               VerticalAlignment="Center" Margin="0,3" />
+                    <TextBox Grid.Row="2" Grid.Column="1" Margin="6,3"
+                             Text="{Binding ShortFocusText}" Padding="6,4" />
+                    <TextBlock Grid.Row="3" Text="{Binding Loc[settings.lockCooldown]}"
+                               VerticalAlignment="Center" Margin="0,3" />
+                    <TextBox Grid.Row="3" Grid.Column="1" Margin="6,3"
+                             Text="{Binding LockCooldownText}" Padding="6,4" />
+                </Grid>
+                <Button Content="{Binding Loc[settings.saveThresholds]}"
+                        Command="{Binding SaveThresholdsCommand}"
+                        Padding="12,6" Margin="0,10,0,0" HorizontalAlignment="Left"
+                        Cursor="Hand" />
+                <TextBlock Text="{Binding StatusText}" Foreground="#2E7D32"
+                           TextWrapping="Wrap" Margin="0,10,0,0" />
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

@@ -1,0 +1,70 @@
+# LifePet 🐾
+
+**A desktop pet that sleeps on your distracting apps and wakes only through real activity.**
+
+A little pet lives on your Windows desktop: it moves, blinks, makes sounds, and comes when you whistle. But clicks don't feed it — real work does. Commit code, get a green build, let your coding agent apply a patch, or finish a focus session, and it eats and grows. Neglect it and it gets hungry and sick, loses XP, and in optional Hardcore mode it really dies. It keeps a diary file of its life story, too.
+
+> Status: **v0.0.7 — painted Lux sprite rig.** Lux is rendered from real painted sprite art cut from the approved concept sheet: a layered rig (hat/head/body/arms/lanterns/feet-hem) animated part by part in both the Godot house and the WPF desktop, plus pose sprites for work/sleep/happy/hungry/sick/critical/dead. First run opens character cards: Pixel the sprout cat, Lux, Bolt the hover robot and Ember the fox — each with its own abilities, behavior, ethics and penalty flavor; switching preserves stats and memories. One central brain, versioned intent contract and SQLite history unchanged. Next stage: shop + playground.
+
+## Run on Windows
+
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download). Nothing else to install; packages restore automatically.
+
+```powershell
+cd LifePet
+dotnet run --project src\LifePet.App
+```
+
+Core tests:
+
+```powershell
+dotnet test LifePet.sln
+```
+
+The pet appears at the bottom-right of your screen with a speech bubble and its stats. Drag it, right-click it, or whistle with **Ctrl+Alt+P**. It also lives in the system tray.
+
+## Getting started
+
+1. Right-click the pet → **Add project folder…** and add your project folders (e.g. AmirPortfolio, ChatAgentBridge).
+2. New commits, green/red builds, and applied agent patches (via the ChatAgentBridge event file) become food automatically. Projects untouched for 3+ days get a reminder.
+3. No need to wait a week to see penalties: the menu has **Simulate one day of neglect** and **Simulate a commit**.
+4. **Categorize your apps:** right-click the pet → **Lock & app category settings…**. Mark browsers/games/social as **Distraction**, Visual Studio and friends as **Work**, and anything untouchable as **Essential** (system apps are always essential). You can pick from running apps or type a process name.
+5. **How the lock works:** if a distraction app stays in front past the threshold (default 10 minutes) *and* a project is stale, a focus session is running, or the pet is hungry/sick, the pet falls asleep on it and locks it. Whistling only makes it stir — finish a short focus session (default 10 minutes) or make a new commit to unlock. Emergency unlock always works but costs XP. On work apps it only takes a short nap while you're idle, and a whistle wakes it instantly; it never locks while you're coding or building. After any unlock there's a cooldown before it can lock again.
+6. **Try it in 2 minutes:** in the lock settings set the distraction threshold to **1** minute and save, mark your browser as Distraction, make sure a tracked project is stale (or simulate a day of neglect from the menu), then stay on the browser for a minute — the pet locks it. Unlock with the short-focus button, a commit, or the emergency button.
+7. **Test lock** (manual) is still in the menu: 3 seconds to switch to the target app; whistle wakes it.
+8. Switch language in the menu: **English (LTR) / فارسی (RTL)** — your choice is saved.
+9. **Stage 2 life:** with ChatAgentBridge writing `.chatbridge/events.jsonl` (session start, patch applied, build/test result), the pet turns Working (typing paw, ⌨) while the agent works, jumps on a green build or new commit, shakes on a failed build, and hops when project files change. Idle 10+ minutes and it looks Sleepy. It strolls along the bottom of the screen every so often and walks to you when you whistle. Every ~30 minutes at most, if you're idle, it's hungry, or a project has slept 3+ days, it may open that project folder or its diary, or fake a key press. **Movement** and **Mischief** toggles are in the right-click menu.
+10. **Try stage 2 in 2 minutes:** run a ChatAgentBridge `pack`/`apply` on a tracked project (or just save a file in it) and watch the pet turn Working and hop; simulate a commit to see the jump; whistle (Ctrl+Alt+P) to call it over.
+
+## Penalties & Hardcore
+
+- 1 day of neglect: hungry
+- 3 days: sick + evolution locked
+- 7+ days: XP loss every day
+- 10 days: critical state; only 3 real activities can save it
+- **Hardcore** (optional, off by default): 14 days of neglect = real death, restart from an egg. In normal mode it never dies.
+
+Anti-spam is built in: back-to-back commits are not extra meals, and a green build is worth more than a raw commit. Returning to a slept-on project earns a bonus.
+
+## Privacy
+
+Fully offline: no API, no keys, no telemetry. Project folders are only **read** (`git log` / `git status`); nothing is ever written into your repositories. No keylogging. State and diary live in:
+
+```text
+%APPDATA%\LifePet\state.json
+%APPDATA%\LifePet\LifePet-Diary.md
+```
+
+## Architecture & future
+
+Hybrid by design — the one-person+agent vs 100-person-team experiment: C#/.NET 10 core (`LifePet.Core`, UI-free) + WPF desktop shell/lock/tray/hotkey, Godot 4 + GDScript game world (house now; shop, playground, battlefield, nature later), shared JSON state contract, Kotlin Android companion and other stacks later only with real responsibilities. Full multilingual (fa/en) from day one. See [docs/architecture-fa.md](docs/architecture-fa.md), the full [hybrid stack map](docs/hybrid-stack-fa.md) and [docs/roadmap-fa.md](docs/roadmap-fa.md) (Persian).
+
+**Run the game world:** install [Godot 4.8](https://godotengine.org/download/) (standard build), open `apps/game-godot` in the editor and press Play — or right-click the desktop pet → **Open the game world (house)** and it will find an exported `LifePetGame.exe` or a `Godot*.exe` placed in `apps/game-godot`. A ready exported build ships with the installer stage; no release date is set.
+
+## Docs (Persian)
+
+- [How to run & test on Windows](docs/how-to-run-fa.md) — prerequisites, step-by-step run guide and a 5-minute test checklist
+- [Master blueprint](docs/master-blueprint-fa.md) — product identity, long-term phases, current status and what is deliberately not built
+- [Architecture](docs/architecture-fa.md) · [Hybrid stack map](docs/hybrid-stack-fa.md) · [API contracts](docs/api-contracts-fa.md) · [Roadmap](docs/roadmap-fa.md)
+
+فارسی: [README-fa.md](README-fa.md) · License: [MIT](LICENSE)
