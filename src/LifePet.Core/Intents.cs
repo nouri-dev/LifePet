@@ -23,7 +23,9 @@ public sealed record PetIntent(
     string Id,
     string Type,
     DateTimeOffset Timestamp,
-    string? CharacterId = null)
+    string? CharacterId = null,
+    string? ItemId = null,
+    string? ActivityId = null)
 {
     public const int CurrentSchemaVersion = 1;
     public const string WhistleHome = "whistle_home";
@@ -33,6 +35,17 @@ public sealed record PetIntent(
     /// The brain validates the id against CharacterRegistry and
     /// persists the choice; shells only render the result.</summary>
     public const string SelectCharacter = "select_character";
+
+    /// <summary>Buy a shop item; payload: "itemId". Core decides
+    /// balance/ownership (see Economy.Buy).</summary>
+    public const string BuyItem = "buy_item";
+
+    /// <summary>Use an inventory item; payload: "itemId".</summary>
+    public const string UseItem = "use_item";
+
+    /// <summary>Playground activity; payload: "activityId"
+    /// (swing / slide / ball). Core decides effect + cooldown.</summary>
+    public const string Play = "play";
 }
 
 /// <summary>Outcome of one processed intent, written into state.json.</summary>
@@ -50,6 +63,15 @@ public sealed class IntentResult
 
     /// <summary>Selected character id after the intent was applied.</summary>
     public string CharacterId { get; set; } = CharacterRegistry.DefaultId;
+
+    /// <summary>Coin balance after the intent was applied.</summary>
+    public int Coins { get; set; }
+
+    /// <summary>Echo of the shop item id, for buy/use results.</summary>
+    public string? ItemId { get; set; }
+
+    /// <summary>Echo of the playground activity id, for play results.</summary>
+    public string? ActivityId { get; set; }
 
     public DateTimeOffset ProcessedAt { get; set; }
 }
@@ -149,8 +171,21 @@ public static class IntentProcessor
                     : "game.character.unknown";
                 break;
             }
+            case PetIntent.BuyItem:
+                (accepted, reasonKey) = Economy.Buy(state, intent.ItemId, now);
+                break;
+            case PetIntent.UseItem:
+                (accepted, reasonKey) = Economy.Use(state, intent.ItemId, now);
+                break;
+            case PetIntent.Play:
+                (accepted, reasonKey) = Economy.Play(state, intent.ActivityId, now);
+                break;
             default:
-                return null; // unknown type: marked processed, no result
+                // Unknown type: refused with a result (never silently
+                // dropped), still marked processed so it is not retried.
+                accepted = false;
+                reasonKey = "game.intent.unknown";
+                break;
         }
 
         return new IntentResult
@@ -161,6 +196,9 @@ public static class IntentProcessor
             ReasonKey = reasonKey,
             Location = state.Location,
             CharacterId = CharacterRegistry.Selected(state).Id,
+            Coins = state.Coins,
+            ItemId = intent.ItemId,
+            ActivityId = intent.ActivityId,
             ProcessedAt = now,
         };
     }
@@ -191,11 +229,11 @@ public static class IntentProcessor
                 && DateTimeOffset.TryParse(tsEl.GetString(), out var parsed)
                     ? parsed
                     : DateTimeOffset.MinValue;
-            var characterId = root.TryGetProperty("characterId", out var chEl)
-                && chEl.ValueKind == JsonValueKind.String
-                    ? chEl.GetString()
-                    : null;
-            return new PetIntent(schema, id, type, timestamp, characterId);
+            string? Payload(string name) =>
+                root.TryGetProperty(name, out var el)
+                && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+            return new PetIntent(schema, id, type, timestamp,
+                Payload("characterId"), Payload("itemId"), Payload("activityId"));
         }
         catch (JsonException)
         {

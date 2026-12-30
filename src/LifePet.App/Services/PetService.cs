@@ -146,6 +146,8 @@ public sealed class PetService : IPetService
                 ["source"] = e.Source,
                 ["outcome"] = e.Outcome.ToString(),
                 ["xp"] = result.XpGained.ToString(),
+                ["coins"] = result.CoinsGained.ToString(),
+                ["balance"] = State.Coins.ToString(),
             }, e.Timestamp);
         FlushDiary();
         Save();
@@ -299,6 +301,9 @@ public sealed class PetService : IPetService
                     {
                         ["accepted"] = result.Accepted.ToString(),
                         ["location"] = result.Location.ToString(),
+                        ["coins"] = result.Coins.ToString(),
+                        ["item"] = result.ItemId ?? "",
+                        ["activity"] = result.ActivityId ?? "",
                     }, result.ProcessedAt, dedupeKey: $"intent:{result.IntentId}");
             }
             if (_data.State.Location != before)

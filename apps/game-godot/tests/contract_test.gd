@@ -108,6 +108,35 @@ func _init() -> void:
 	_check(str(result.get("ReasonKey", "")) == "game.whistle.refusesMood",
 		"reason key read back for display")
 
+	# Shop/playground intents (v0.1.0): payloads only; the shell does
+	# not touch coins, inventory or stats itself.
+	var before_coins := int(store.state().get("Coins", 0))
+	var buy_id: String = store.append_intent("buy_item", {"itemId": "apple"})
+	var use_id: String = store.append_intent("use_item", {"itemId": "apple"})
+	var play_id: String = store.append_intent("play", {"activityId": "swing"})
+	_check(buy_id != "" and use_id != "" and play_id != "",
+		"shop/play intents appended")
+	lines = FileAccess.get_file_as_string(intents_path).strip_edges().split("\n")
+	_check(lines.size() == 6, "buy/use/play append, never overwrite")
+	var buy_intent: Variant = JSON.parse_string(lines[3])
+	_check(typeof(buy_intent) == TYPE_DICTIONARY
+		and str(buy_intent.get("type", "")) == "buy_item"
+		and str(buy_intent.get("itemId", "")) == "apple",
+		"buy intent carries itemId")
+	var play_intent: Variant = JSON.parse_string(lines[5])
+	_check(typeof(play_intent) == TYPE_DICTIONARY
+		and str(play_intent.get("activityId", "")) == "swing",
+		"play intent carries activityId")
+	_check(int(store.state().get("Coins", 0)) == before_coins,
+		"appending buy intent does not change coins locally")
+	_check(not store.has_method("buy_item")
+		and not store.has_method("spend_coins"),
+		"shell has no economy rule methods")
+	var main_source := FileAccess.get_file_as_string("res://scripts/main.gd")
+	_check(main_source.contains("\"buy_item\"")
+		and main_source.contains("\"play\""),
+		"main.gd sends shop/play intents")
+
 	# Lux textures must load without the editor import cache (fresh
 	# clone, direct run): pet.gd reads PNGs from disk, never load().
 	var pet_source := FileAccess.get_file_as_string("res://scripts/pet.gd")

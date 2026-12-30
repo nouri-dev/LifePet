@@ -82,3 +82,22 @@ SQLite کنار `state.json`: فعالیت واقعی، قفل، شیطنت، ت
 می‌شود (`game.character.unknown`) و تعویض موفق آمار و تاریخچه را نگه
 می‌دارد و `CharacterId` و `CharacterChosen` را در `state.json` ذخیره
 می‌کند. نتیجه در `LastIntentResult` شامل `CharacterId` نهایی است.
+
+## اینتنت‌های فروشگاه و زمین بازی (0.1.0)
+
+```json
+{"schemaVersion":1,"id":"unique-id","type":"buy_item","itemId":"apple","timestamp":"2026-12-30T18:00:00+03:30"}
+{"schemaVersion":1,"id":"unique-id","type":"use_item","itemId":"apple","timestamp":"2026-12-30T18:00:00+03:30"}
+{"schemaVersion":1,"id":"unique-id","type":"play","activityId":"swing","timestamp":"2026-12-30T18:00:00+03:30"}
+```
+
+همهٔ قوانین اقتصاد در هسته است (`LifePet.Core/Economy.cs`): قیمت و اثر
+کاتالوگ، موجودی سکه، مالکیت، مصرفی/دائمی، کول‌داون اسباب‌بازی و
+زمین بازی و سقف روزانهٔ بازی. پوسته فقط کاتالوگ نمایشی و موجودی و
+انبار را از `state.json` می‌خواند و اینتنت می‌فرستد؛ نتیجه در
+`LastIntentResult` با `Coins` نهایی و پژواک `ItemId`/`ActivityId`
+برمی‌گردد. آیتم یا فعالیت نامعتبر و نوع اینتنت ناشناخته با نتیجهٔ رد
+(`shop.unknownItem` / `playground.unknown` / `game.intent.unknown`)
+پاسخ داده می‌شوند، نه سکوت. سکه فقط از فعالیت واقعیِ پاداش‌گرفته
+به دست می‌آید (همان مسیر ضد اسپم XP) با سقف روزانه؛ خرید سکه و پول
+واقعی وجود ندارد.

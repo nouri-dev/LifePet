@@ -1,6 +1,9 @@
 extends Node2D
 
-## LifePet game world — the house (v0.0.8 Skeleton2D Lux rig).
+## LifePet game world — house + shop + playground (v0.1.0).
+## Shop/playground rules (prices, effects, cooldowns, coin earning)
+## live in LifePet.Core Economy; this shell only displays the catalog
+## mirror below and sends buy_item / use_item / play intents.
 ## Warm detailed interior drawn entirely with Godot nodes/polygons:
 ## perspective walls/floor, window light, lamp glow, soft shadows,
 ## detailed furniture, dust motes in the light. The house is the pet's
@@ -19,6 +22,18 @@ const DOOR_X := 1015.0
 const PET_HOME := Vector2(588, 424)
 const CHARACTER_IDS := ["pixel", "lux", "bolt", "ember"]
 
+## Display mirror of the Core catalog (Economy.Catalog). Prices shown
+## here are presentation only; Core re-validates every purchase.
+const SHOP_ITEMS := [
+	["apple", 10, "food"], ["cake", 25, "food"],
+	["star-candy", 15, "food"], ["sprout-snack", 15, "food"],
+	["toy-ball", 30, "toy"], ["moon-lamp", 50, "decoration"],
+	["star-rug", 40, "decoration"], ["plant-pot", 35, "decoration"],
+]
+const PLAY_IDS := ["swing", "slide", "ball"]
+const SHOP_ORIGIN := Vector2(196, 168)
+const CARD := Vector2(212, 196)
+
 var store: RefCounted
 var pet: Node2D
 var lang := "fa"
@@ -31,10 +46,19 @@ var whistle_button: Button
 var outside_button: Button
 var language_button: Button
 var picker_label: Label
+var picker_panel: Panel
 var picker_buttons: Dictionary = {}
 var stat_bars: Dictionary = {}
 var stat_values: Dictionary = {}
 var level_label: Label
+var view := "house"
+var nav_buttons: Dictionary = {}
+var coin_label: Label
+var hint_label: Label
+var shop_cards: Dictionary = {}
+var play_buttons: Dictionary = {}
+var _ball_pos := Vector2(920, 612)
+var _swing_angle := 0.0
 
 var _animating := false
 var _poll_timer := 0.0
@@ -55,6 +79,14 @@ func _ready() -> void:
 	pet.position = PET_HOME
 	add_child(pet)
 	_seen_result_id = str(store.last_intent_result().get("IntentId", ""))
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--lifepet-view="):
+			view = arg.trim_prefix("--lifepet-view=")
+	if view == "shop":
+		pet.position = Vector2(1118, 438)
+		pet.scale = Vector2(0.60, 0.60)
+	elif view == "playground":
+		pet.position = Vector2(640, 500)
 	_refresh()
 	if "--lifepet-screenshot" in OS.get_cmdline_user_args():
 		await get_tree().create_timer(1.4).timeout
@@ -70,6 +102,9 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_time += delta
 	queue_redraw() # dust motes + lamp glow breathing
+	if view == "playground" and _swing_angle != 0.0:
+		pet.position = Vector2(330 + sin(_swing_angle) * 150.0,
+			452 - (1.0 - cos(_swing_angle)) * 60.0)
 	_poll_timer += delta
 	if _poll_timer >= 0.5 and not _animating:
 		_poll_timer = 0.0
@@ -147,6 +182,22 @@ func _build_ui() -> void:
 
 	_build_stats_panel(layer)
 	_build_picker(layer)
+	# Navigation: house / shop / playground + coin balance.
+	var nav_x := 700.0
+	for v in ["house", "shop", "playground"]:
+		nav_buttons[v] = _button(layer, Vector2(nav_x, 80), Vector2(150, 40),
+			func() -> void: _set_view(v))
+		nav_x += 160.0
+	coin_label = _label(layer, Vector2(540, 88), 20, Color(1, 0.88, 0.45))
+	coin_label.size = Vector2(150, 30)
+	coin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hint_label = _label(layer, Vector2(196, 128), 17, Color(0.30, 0.22, 0.12))
+	_build_shop_cards(layer)
+	var play_x := 404.0
+	for id in PLAY_IDS:
+		play_buttons[id] = _button(layer, Vector2(play_x, 648),
+			Vector2(150, 44), func() -> void: _on_play(id))
+		play_x += 162.0
 	_apply_texts()
 
 
@@ -192,7 +243,7 @@ func _build_stats_panel(layer: Node) -> void:
 
 
 func _build_picker(layer: Node) -> void:
-	_panel(layer, Rect2(806, 620, 460, 86), Color(0.07, 0.10, 0.19, 0.88), 16)
+	picker_panel = _panel(layer, Rect2(806, 620, 460, 86), Color(0.07, 0.10, 0.19, 0.88), 16)
 	picker_label = _label(layer, Vector2(826, 628), 16, Color(0.85, 0.90, 1.0))
 	var x := 820.0
 	for id in CHARACTER_IDS:
@@ -243,6 +294,42 @@ func _button(parent: Node, pos: Vector2, size: Vector2, on_press: Callable) -> B
 	return button
 
 
+func _build_shop_cards(layer: Node) -> void:
+	for i in range(SHOP_ITEMS.size()):
+		var item: Array = SHOP_ITEMS[i]
+		var id := str(item[0])
+		var pos := SHOP_ORIGIN + Vector2((i % 4) * (CARD.x + 14),
+			(i / 4) * (CARD.y + 14))
+		var panel := _panel(layer, Rect2(pos, CARD),
+			Color(1, 0.98, 0.92, 0.0), 14)
+		var name_label := _label(layer, pos + Vector2(12, 90), 18,
+			Color(0.24, 0.18, 0.10))
+		name_label.size = Vector2(CARD.x - 24, 26)
+		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var desc_label := _label(layer, pos + Vector2(10, 114), 11,
+			Color(0.42, 0.34, 0.22))
+		desc_label.size = Vector2(CARD.x - 20, 34)
+		desc_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var buy := _button(layer, pos + Vector2(12, 158),
+			Vector2(88, 32), func() -> void: _on_buy(id))
+		var use := _button(layer, pos + Vector2(108, 158),
+			Vector2(92, 32), func() -> void: _on_use(id))
+		shop_cards[id] = {"panel": panel, "name": name_label,
+			"desc": desc_label, "buy": buy, "use": use, "pos": pos,
+			"price": int(item[1]), "category": str(item[2])}
+
+
+func _set_view(v: String) -> void:
+	view = v
+	if not _animating and store.loaded and store.location() == "Home":
+		pet.position = PET_HOME if v == "house" else \
+			Vector2(1118, 438) if v == "shop" else Vector2(640, 500)
+		pet.scale = Vector2(0.60, 0.60) if v == "shop" else Vector2(1.18, 1.18)
+	_refresh()
+	queue_redraw()
+
+
 func _apply_texts() -> void:
 	whistle_button.text = "♪ " + t("game.whistle")
 	outside_button.text = t("game.goOutside")
@@ -254,6 +341,15 @@ func _apply_texts() -> void:
 	# Stat row names live on the canvas layer; find them by meta key.
 	for node in get_tree().get_nodes_in_group("stat_names"):
 		node.text = t(str(node.get_meta("key")))
+	nav_buttons["house"].text = "🏠 " + t("game.navHome")
+	nav_buttons["shop"].text = "🛍 " + t("game.navShop")
+	nav_buttons["playground"].text = "🎠 " + t("game.navPlayground")
+	for id in shop_cards:
+		var card: Dictionary = shop_cards[id]
+		card["name"].text = t("shop.item.%s.name" % id)
+		card["desc"].text = t("shop.item.%s.description" % id)
+	for id in PLAY_IDS:
+		play_buttons[id].text = t("playground.%s.name" % id)
 
 
 # --------------------------------------------------------------- state
@@ -271,11 +367,26 @@ func _refresh() -> void:
 	if not _animating:
 		pet.visible = loc == "Home"
 		pet.back_view = false
-		if pet.visible and pet.position.x > DOOR_X - 80:
+		if pet.visible and view == "house" and pet.position.x > DOOR_X - 80:
 			pet.position = PET_HOME
-	note_label.text = "" if loc == "Home" else t("game.emptyNote")
-	title_label.text = "🏠 " + t("game.title").replace(
-		"{name}", _character_name(store.character_id()))
+	note_label.text = "" if loc == "Home" or view != "house" \
+		else t("game.emptyNote")
+	coin_label.text = "🪙 " + t("game.coins").replace(
+		"{coins}", str(int(s.get("Coins", 0))))
+	hint_label.visible = view != "house"
+	hint_label.text = t("game.shopHint") if view == "shop" \
+		else t("game.playHint")
+	for v in nav_buttons:
+		nav_buttons[v].modulate = Color(1.3, 1.3, 1.05) if v == view \
+			else Color(0.85, 0.85, 0.85)
+	_refresh_shop(s)
+	for id in PLAY_IDS:
+		play_buttons[id].visible = view == "playground"
+		play_buttons[id].disabled = _pending_intent_id != "" or loc != "Home"
+	title_label.text = ("🛍 " + t("game.shopTitle")) if view == "shop" else \
+		("🎠 " + t("game.playgroundTitle")) if view == "playground" else \
+		"🏠 " + t("game.title").replace(
+			"{name}", _character_name(store.character_id()))
 	if status_label.text == "" or status_label.text == t("game.noState"):
 		status_label.text = t("game.atHome") if loc == "Home" else \
 			t("game.sleepingOnApp") if loc == "SleepingOnApp" else t("game.outside")
@@ -287,8 +398,11 @@ func _refresh() -> void:
 		stat_values[key].text = str(int(value))
 	whistle_button.disabled = loc == "Home" or _pending_intent_id != ""
 	outside_button.disabled = loc != "Home" or _pending_intent_id != ""
+	picker_panel.visible = view == "house"
+	picker_label.visible = view == "house"
 	for id in CHARACTER_IDS:
 		var button: Button = picker_buttons[id]
+		button.visible = view == "house"
 		button.disabled = _pending_intent_id != ""
 		button.modulate = Color(1.25, 1.25, 1.05) if id == store.character_id() \
 			else Color(0.82, 0.82, 0.82)
@@ -308,6 +422,43 @@ func _on_select_character(id: String) -> void:
 	_send_intent("select_character", {"characterId": id})
 
 
+func _refresh_shop(s: Dictionary) -> void:
+	var inventory: Dictionary = s.get("Inventory", {}) \
+		if typeof(s.get("Inventory", {})) == TYPE_DICTIONARY else {}
+	var decorations: Array = s.get("OwnedDecorations", []) \
+		if typeof(s.get("OwnedDecorations", [])) == TYPE_ARRAY else []
+	var coins := int(s.get("Coins", 0))
+	for id in shop_cards:
+		var card: Dictionary = shop_cards[id]
+		var show := view == "shop"
+		card["panel"].visible = false # bg drawn in _draw_shop
+		card["name"].visible = show
+		card["desc"].visible = show
+		card["buy"].visible = show
+		var count := int(inventory.get(id, 0))
+		var owned: bool = count > 0 or id in decorations
+		var permanent: bool = card["category"] != "food"
+		card["buy"].text = t("game.owned") if owned and permanent else \
+			t("game.price").replace("{price}", str(card["price"]))
+		card["buy"].disabled = _pending_intent_id != "" or \
+			(owned and permanent) or coins < int(card["price"])
+		card["use"].visible = show and card["category"] != "decoration"
+		card["use"].text = t("game.use") + ((" (%d)" % count) if count > 1 else "")
+		card["use"].disabled = _pending_intent_id != "" or count <= 0
+
+
+func _on_buy(id: String) -> void:
+	_send_intent("buy_item", {"itemId": id})
+
+
+func _on_use(id: String) -> void:
+	_send_intent("use_item", {"itemId": id})
+
+
+func _on_play(id: String) -> void:
+	_send_intent("play", {"activityId": id})
+
+
 ## Buttons send intents only; the brain decides. While waiting, the
 ## status line says so (the desktop app must be running to answer).
 func _send_intent(type: String, extra: Dictionary = {}) -> void:
@@ -318,7 +469,8 @@ func _send_intent(type: String, extra: Dictionary = {}) -> void:
 		status_label.text = t("game.noState")
 		return
 	_pending_intent_id = id
-	status_label.text = t("game.intentWaiting")
+	status_label.text = t("game.intentWaiting") if type == "whistle_home" \
+		else t("game.intentWaitingGeneric")
 	_refresh()
 
 
@@ -343,12 +495,51 @@ func _check_intent_result() -> void:
 	if not bool(result.get("Accepted", false)):
 		_refresh()
 		return
+	if type == "play":
+		_animate_play(str(result.get("ActivityId", "")))
+		return
+	if type in ["buy_item", "use_item"]:
+		pet.play_jump()
+		_refresh()
+		return
 	if type == "whistle_home" and store.location() == "Home":
 		_animate_enter()
 	elif type == "send_outside" and store.location() == "OutsideDesktop":
 		_animate_leave()
 	else:
 		_refresh()
+
+
+func _animate_play(activity: String) -> void:
+	_animating = true
+	pet.visible = true
+	var home := Vector2(640, 500)
+	var tween := create_tween()
+	if activity == "swing":
+		tween.tween_property(pet, "position", Vector2(330, 452), 0.45)
+		for i in range(3):
+			tween.tween_property(self, "_swing_angle", 0.5, 0.42) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			tween.tween_property(self, "_swing_angle", -0.5, 0.42) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tween.tween_property(self, "_swing_angle", 0.0, 0.3)
+	elif activity == "slide":
+		tween.tween_property(pet, "position", Vector2(806, 330), 0.5)
+		tween.tween_property(pet, "position", Vector2(1010, 512), 0.65) \
+			.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	else: # ball: chase and hop
+		pet.walking = true
+		tween.tween_property(pet, "position", Vector2(880, 512), 0.7)
+		tween.tween_property(self, "_ball_pos", Vector2(1080, 430), 0.4)
+		tween.tween_property(pet, "position:y", 452.0, 0.25)
+		tween.tween_property(pet, "position:y", 512.0, 0.3) \
+			.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
+		tween.tween_property(self, "_ball_pos", Vector2(920, 612), 0.4)
+	tween.tween_property(pet, "position", home, 0.6)
+	await tween.finished
+	pet.walking = false
+	_animating = false
+	_refresh()
 
 
 func _animate_swap() -> void:
@@ -412,6 +603,12 @@ const BACK_TOP := 96.0
 
 
 func _draw() -> void:
+	if view == "shop":
+		_draw_shop()
+		return
+	if view == "playground":
+		_draw_playground()
+		return
 	_draw_room_shell()
 	_draw_window_light()
 	_draw_window(Vector2(252, 142), Vector2(268, 238))
@@ -425,6 +622,7 @@ func _draw() -> void:
 	_draw_plant(Vector2(896, 514))
 	_draw_lamp(Vector2(640, 70))
 	_draw_side_decor()
+	_draw_owned_decorations()
 	_draw_dust()
 
 
@@ -836,3 +1034,207 @@ func _draw_side_decor() -> void:
 		Color(0.72, 0.58, 0.42, 0.8), 6.0)
 	draw_line(Vector2(W, 560), Vector2(BACK_RIGHT, FLOOR_Y - 92),
 		Color(0.70, 0.55, 0.40, 0.8), 6.0)
+
+
+# ------------------------------------------------- shop / playground art
+
+func _owned(id: String) -> bool:
+	if not store.loaded:
+		return false
+	var s: Dictionary = store.state()
+	var decorations: Array = s.get("OwnedDecorations", []) \
+		if typeof(s.get("OwnedDecorations", [])) == TYPE_ARRAY else []
+	var inventory: Dictionary = s.get("Inventory", {}) \
+		if typeof(s.get("Inventory", {})) == TYPE_DICTIONARY else {}
+	return id in decorations or int(inventory.get(id, 0)) > 0
+
+
+func _draw_owned_decorations() -> void:
+	# Bought decorations appear in the house (state owned by Core).
+	if _owned("star-rug"):
+		for i in range(7):
+			var c := Vector2(622 + (float(i) - 3.0) * 62.0,
+				612 + (14.0 if i % 2 else -10.0))
+			_star(c, 11.0, Color(1.0, 0.88, 0.40, 0.9))
+	if _owned("moon-lamp"):
+		var base := Vector2(452, 512)
+		_shadow(base + Vector2(0, 6), Vector2(30, 8))
+		draw_line(base, base + Vector2(0, -64), Color(0.40, 0.30, 0.20), 6.0)
+		draw_circle(base + Vector2(0, -86), 30, Color(1.0, 0.90, 0.55, 0.30))
+		draw_circle(base + Vector2(0, -86), 21, Color(1.0, 0.90, 0.55))
+		draw_circle(base + Vector2(10, -92), 17, Color(0.94, 0.85, 0.68))
+	if _owned("plant-pot"):
+		_draw_plant(Vector2(1120, 560))
+	if _owned("toy-ball"):
+		_ball(Vector2(756, 606), 21.0)
+
+
+func _star(center: Vector2, radius: float, color: Color) -> void:
+	var points := PackedVector2Array()
+	for i in range(10):
+		var a := -PI / 2 + TAU * float(i) / 10.0
+		var r := radius if i % 2 == 0 else radius * 0.45
+		points.append(center + Vector2(cos(a) * r, sin(a) * r))
+	draw_colored_polygon(points, color)
+
+
+func _ball(center: Vector2, radius: float) -> void:
+	_shadow(center + Vector2(0, radius * 0.85), Vector2(radius, radius * 0.28))
+	draw_circle(center, radius, Color(0.92, 0.42, 0.40))
+	draw_arc(center, radius * 0.72, 0.2, PI - 0.2, 24, Color.WHITE, 5.0, true)
+	draw_arc(center, radius * 0.72, PI + 0.2, TAU - 0.2, 24,
+		Color(0.35, 0.62, 0.90), 5.0, true)
+	draw_circle(center + Vector2(-radius * 0.35, -radius * 0.4),
+		radius * 0.2, Color(1, 1, 1, 0.75))
+
+
+func _draw_shop() -> void:
+	# Cozy shop interior: striped awning, warm wall, plank floor,
+	# shelf silhouettes behind the item cards, hanging sign lights.
+	draw_rect(Rect2(0, 0, W, H), Color(0.96, 0.88, 0.74))
+	for i in range(16):
+		var x := float(i) * 80.0
+		_poly([Vector2(x, 70), Vector2(x + 80, 70), Vector2(x + 64, 118),
+			Vector2(x + 16, 118)],
+			Color(0.82, 0.38, 0.36) if i % 2 == 0 else Color(0.98, 0.94, 0.86))
+	draw_rect(Rect2(0, 596, W, H - 596), Color(0.62, 0.44, 0.28))
+	for i in range(13):
+		draw_line(Vector2(i * 106.0, 596), Vector2(i * 106.0 - 30, H),
+			Color(0.50, 0.35, 0.21, 0.8), 3.0)
+	_ellipse(Vector2(640, 652), Vector2(360, 44), Color(1.0, 0.86, 0.55, 0.12))
+	for i in range(9):
+		var x := 90.0 + i * 140.0
+		draw_line(Vector2(x, 118), Vector2(x, 142), Color(0.40, 0.30, 0.20), 2.4)
+		draw_circle(Vector2(x, 150), 17, Color(1.0, 0.88, 0.50, 0.30))
+		draw_circle(Vector2(x, 150), 8, Color(1.0, 0.90, 0.55))
+	# Card backgrounds + item icons (drawn here, under the UI labels).
+	for i in range(SHOP_ITEMS.size()):
+		var id := str(SHOP_ITEMS[i][0])
+		var pos := SHOP_ORIGIN + Vector2((i % 4) * (CARD.x + 14),
+			(i / 4) * (CARD.y + 14))
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color(1, 0.98, 0.92, 0.97)
+		style.corner_radius_top_left = 14
+		style.corner_radius_top_right = 14
+		style.corner_radius_bottom_left = 14
+		style.corner_radius_bottom_right = 14
+		style.shadow_color = Color(0, 0, 0, 0.30)
+		style.shadow_size = 6
+		style.shadow_offset = Vector2(0, 3)
+		style.border_color = Color(0.85, 0.72, 0.50)
+		style.border_width_bottom = 3
+		draw_style_box(style, Rect2(pos, CARD))
+		_draw_item_icon(id, pos + Vector2(CARD.x / 2, 48))
+
+
+func _draw_item_icon(id: String, c: Vector2) -> void:
+	match id:
+		"apple":
+			draw_circle(c + Vector2(-11, 6), 21, Color(0.86, 0.30, 0.30))
+			draw_circle(c + Vector2(11, 6), 21, Color(0.90, 0.36, 0.34))
+			draw_line(c, c + Vector2(3, -24), Color(0.45, 0.32, 0.20), 4.0)
+			_ellipse(c + Vector2(16, -22), Vector2(13, 7), Color(0.38, 0.72, 0.38))
+			draw_circle(c + Vector2(-13, -4), 6, Color(1, 1, 1, 0.7))
+		"cake":
+			draw_rect(Rect2(c + Vector2(-34, -2), Vector2(68, 30)),
+				Color(0.96, 0.72, 0.80))
+			draw_rect(Rect2(c + Vector2(-34, -16), Vector2(68, 16)),
+				Color(1.0, 0.92, 0.96))
+			for dx in [-20.0, 0.0, 20.0]:
+				draw_circle(c + Vector2(dx, -24), 8, Color(0.86, 0.30, 0.38))
+			draw_rect(Rect2(c + Vector2(-40, 28), Vector2(80, 6)),
+				Color(0.75, 0.78, 0.85))
+		"star-candy":
+			_star(c, 34.0, Color(1.0, 0.85, 0.35))
+			_star(c, 20.0, Color(1.0, 0.93, 0.60))
+			draw_circle(c, 6, Color(0.92, 0.55, 0.30))
+		"sprout-snack":
+			draw_line(c + Vector2(0, 26), c + Vector2(0, -8),
+				Color(0.30, 0.62, 0.32), 6.0)
+			_ellipse(c + Vector2(-17, -16), Vector2(18, 10), Color(0.42, 0.78, 0.42))
+			_ellipse(c + Vector2(17, -22), Vector2(18, 10), Color(0.50, 0.84, 0.48))
+			_ellipse(c + Vector2(0, 30), Vector2(30, 9), Color(0.55, 0.40, 0.26))
+		"toy-ball":
+			_ball(c + Vector2(0, 4), 30.0)
+		"moon-lamp":
+			draw_circle(c, 30, Color(1.0, 0.90, 0.55))
+			draw_circle(c + Vector2(13, -7), 24, Color(1, 0.98, 0.92))
+			_star(c + Vector2(24, 18), 10.0, Color(1.0, 0.85, 0.35))
+		"star-rug":
+			_ellipse(c + Vector2(0, 8), Vector2(46, 22), Color(0.72, 0.30, 0.34))
+			_ellipse(c + Vector2(0, 8), Vector2(36, 16), Color(0.94, 0.72, 0.54))
+			_star(c + Vector2(0, 6), 13.0, Color(1.0, 0.88, 0.40))
+		"plant-pot":
+			_poly([c + Vector2(-22, 2), c + Vector2(22, 2),
+				c + Vector2(16, 34), c + Vector2(-16, 34)],
+				Color(0.78, 0.42, 0.30))
+			for i in range(5):
+				var angle := -PI / 2 + (float(i) - 2.0) * 0.42
+				var tip := c + Vector2(cos(angle) * 34, sin(angle) * 40)
+				draw_line(c + Vector2(0, 2), tip, Color(0.30, 0.62, 0.32), 4.0)
+				_ellipse(tip, Vector2(12, 7), Color(0.42, 0.78, 0.42))
+
+
+func _draw_playground() -> void:
+	# Sunny park: sky, sun, clouds, hills, grass, trees, fence,
+	# swing (animated), slide, ball, flowers.
+	for i in range(18):
+		var t := float(i) / 18.0
+		draw_rect(Rect2(0, t * 470, W, 470 / 18.0 + 1),
+			Color(0.52, 0.79, 0.97).lerp(Color(0.86, 0.94, 0.99), t))
+	draw_circle(Vector2(1136, 150), 62, Color(1.0, 0.92, 0.55, 0.35))
+	draw_circle(Vector2(1136, 150), 42, Color(1.0, 0.90, 0.48))
+	for cloud in [Vector2(210, 150), Vector2(560, 116), Vector2(880, 168)]:
+		var drift := sin(_time * 0.10 + cloud.x) * 9.0
+		_ellipse(cloud + Vector2(drift, 0), Vector2(66, 22), Color(1, 1, 1, 0.95))
+		_ellipse(cloud + Vector2(40 + drift, 8), Vector2(46, 17), Color(1, 1, 1, 0.95))
+		_ellipse(cloud + Vector2(-42 + drift, 9), Vector2(40, 15), Color(1, 1, 1, 0.9))
+	_poly([Vector2(0, 470), Vector2(0, 392), Vector2(300, 330),
+		Vector2(620, 402), Vector2(940, 338), Vector2(W, 404),
+		Vector2(W, 470)], Color(0.58, 0.82, 0.50))
+	draw_rect(Rect2(0, 470, W, H - 470), Color(0.46, 0.76, 0.42))
+	for i in range(40):
+		var x := fmod(float(i * 173), W)
+		var y := 492.0 + fmod(float(i * 97), 200.0)
+		draw_line(Vector2(x, y), Vector2(x - 3, y - 11),
+			Color(0.36, 0.68, 0.34), 2.4)
+		if i % 5 == 0:
+			draw_circle(Vector2(x + 8, y - 6), 4.2,
+				[Color(0.95, 0.50, 0.60), Color(1.0, 0.86, 0.42),
+					Color.WHITE][i % 3])
+	# Fence + trees.
+	for i in range(17):
+		var x := 24.0 + i * 76.0
+		draw_rect(Rect2(x, 438, 11, 52), Color(0.88, 0.80, 0.66))
+	draw_rect(Rect2(0, 452, W, 8), Color(0.82, 0.73, 0.58))
+	for tree_x in [96.0, 1188.0]:
+		draw_line(Vector2(tree_x, 500), Vector2(tree_x, 392),
+			Color(0.45, 0.32, 0.20), 17.0)
+		for offset in [Vector2(0, -142), Vector2(-52, -104), Vector2(52, -104),
+				Vector2(0, -88)]:
+			draw_circle(Vector2(tree_x, 500) + offset, 52, Color(0.34, 0.68, 0.36))
+			draw_circle(Vector2(tree_x, 500) + offset + Vector2(-14, -14),
+				30, Color(0.42, 0.78, 0.42))
+	# Swing frame + animated seat.
+	var top := Vector2(330, 252)
+	draw_line(Vector2(196, 620), top, Color(0.30, 0.52, 0.78), 11.0)
+	draw_line(Vector2(464, 620), top + Vector2(0, 0), Color(0.30, 0.52, 0.78), 11.0)
+	draw_line(Vector2(188, 252), Vector2(472, 252), Color(0.24, 0.44, 0.70), 11.0)
+	var seat := Vector2(330 + sin(_swing_angle) * 150.0,
+		452 - (1.0 - cos(_swing_angle)) * 60.0)
+	draw_line(Vector2(292, 252), seat + Vector2(-38, 34), Color(0.35, 0.30, 0.26), 4.0)
+	draw_line(Vector2(368, 252), seat + Vector2(38, 34), Color(0.35, 0.30, 0.26), 4.0)
+	draw_rect(Rect2(seat + Vector2(-52, 34), Vector2(104, 13)),
+		Color(0.86, 0.44, 0.36))
+	# Slide: ladder, platform, chute.
+	draw_rect(Rect2(772, 322, 96, 16), Color(0.30, 0.58, 0.86))
+	for i in range(5):
+		draw_line(Vector2(788, 352 + i * 52), Vector2(852, 352 + i * 52),
+			Color(0.55, 0.58, 0.64), 7.0)
+	draw_line(Vector2(788, 338), Vector2(788, 618), Color(0.42, 0.46, 0.52), 9.0)
+	draw_line(Vector2(852, 338), Vector2(852, 618), Color(0.42, 0.46, 0.52), 9.0)
+	_poly([Vector2(868, 330), Vector2(1046, 560), Vector2(1078, 600),
+		Vector2(986, 600), Vector2(852, 386)], Color(0.94, 0.62, 0.30))
+	_poly([Vector2(884, 344), Vector2(1032, 552), Vector2(1050, 580),
+		Vector2(986, 580), Vector2(868, 392)], Color(0.98, 0.74, 0.42))
+	_ball(_ball_pos, 27.0)

@@ -86,6 +86,31 @@ public sealed class PetState
     /// <summary>Last rewarded time per "Kind:Tag", for anti-spam cooldowns.</summary>
     public Dictionary<string, DateTimeOffset> LastRewardAt { get; set; } = new();
 
+    /// <summary>Coin balance. Coins come only from real activity
+    /// (see Economy); the starting balance is a one-time test allowance.
+    /// Existing installs saved before v0.1.0 load with this default.</summary>
+    public int Coins { get; set; } = Economy.StartingCoins;
+
+    /// <summary>Coins earned on <see cref="CoinsEarnedDay"/> (daily cap).</summary>
+    public int CoinsEarnedToday { get; set; }
+    public string CoinsEarnedDay { get; set; } = "";
+
+    /// <summary>Consumables (count) and permanent toys (1), by item id.</summary>
+    public Dictionary<string, int> Inventory { get; set; } = new();
+
+    /// <summary>Owned decoration item ids, shown in the house.</summary>
+    public List<string> OwnedDecorations { get; set; } = new();
+
+    /// <summary>Last use per permanent item id (toy cooldown).</summary>
+    public Dictionary<string, DateTimeOffset> LastItemUseAt { get; set; } = new();
+
+    /// <summary>Last play per playground activity id (cooldowns).</summary>
+    public Dictionary<string, DateTimeOffset> LastPlaygroundAt { get; set; } = new();
+
+    /// <summary>Plays on <see cref="PlaygroundDay"/> (daily cap).</summary>
+    public int PlaygroundCountToday { get; set; }
+    public string PlaygroundDay { get; set; } = "";
+
 
     public PetCondition ConditionAt(DateTimeOffset now)
     {

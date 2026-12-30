@@ -102,8 +102,12 @@ public class IntentProcessorTests
         };
         var results = IntentProcessor.Process(state, lines, processed, Now);
 
-        Assert.Single(results);
-        Assert.Equal("ok", results[0].IntentId);
+        // Unknown types are refused with a result (v0.1.0), malformed
+        // and future-schema lines still produce nothing.
+        Assert.Equal(2, results.Count);
+        Assert.False(results[0].Accepted);
+        Assert.Equal("game.intent.unknown", results[0].ReasonKey);
+        Assert.Equal("ok", results[1].IntentId);
         Assert.Equal(PetLocation.Home, state.Location);
         Assert.Contains("unknown", processed); // not retried forever
     }

@@ -82,6 +82,9 @@ public sealed class PetEngine
         var xp = (int)Math.Round(BaseXp(e) * e.Intensity);
         if (e.IsReturnToStaleProject) xp += 15; // reviving slept-on work is the habit we want
         State.Xp += xp;
+        // Coins ride the same rewarded path: real activity only,
+        // anti-spam cooldown already passed, daily cap in Economy.
+        var coins = Economy.EarnCoins(State, e);
 
         var wasCritical = State.CriticalRecoveryRemaining > 0;
         State.Hunger = Clamp(State.Hunger - 25);
@@ -114,7 +117,8 @@ public sealed class PetEngine
 
         UpdateLevelAndEvolution(e.Timestamp);
         return new ActivityResult(xp, false, MessageKeyFor(e),
-            Args(("xp", xp.ToString()), ("name", State.Name)), diary);
+            Args(("xp", xp.ToString()), ("name", State.Name),
+                 ("coins", coins.ToString())), diary, coins);
     }
 
     /// <summary>

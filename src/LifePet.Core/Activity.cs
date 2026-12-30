@@ -85,4 +85,5 @@ public sealed record ActivityResult(
     bool BlockedByCooldown,
     string MessageKey,
     IReadOnlyDictionary<string, string> MessageArgs,
-    DiaryEntry? Diary);
+    DiaryEntry? Diary,
+    int CoinsGained = 0);
