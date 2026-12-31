@@ -118,6 +118,8 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--lifepet-view="):
 			view = arg.trim_prefix("--lifepet-view=")
+		if arg.begins_with("--lifepet-swing="):
+			_swing_angle = float(arg.trim_prefix("--lifepet-swing="))
 	if view == "shop":
 		pet.position = Vector2(1118, 438)
 		pet.scale = Vector2(0.60, 0.60)
@@ -139,8 +141,10 @@ func _process(delta: float) -> void:
 	_time += delta
 	queue_redraw() # dust motes + lamp glow breathing
 	if view == "playground" and _swing_angle != 0.0:
-		pet.position = Vector2(292 + sin(_swing_angle) * 95.0,
-			452 - (1.0 - cos(_swing_angle)) * 45.0)
+		# Pet feet stay on the animated seat: seat centre travels
+		# on the chain arc (pivot y=240, length 242, centre x=257).
+		pet.position = Vector2(151 + sin(_swing_angle) * 242.0,
+			260 - (1.0 - cos(_swing_angle)) * 242.0)
 	_ambient_tick(delta)
 	if bubble_panel.visible and is_instance_valid(pet):
 		bubble_panel.position = pet.position + Vector2(-110, -318)
@@ -608,7 +612,7 @@ func _animate_play(activity: String) -> void:
 	var home := Vector2(640, 500)
 	var tween := create_tween()
 	if activity == "swing":
-		tween.tween_property(pet, "position", Vector2(292, 452), 0.45)
+		tween.tween_property(pet, "position", Vector2(151, 260), 0.45)
 		for i in range(3):
 			tween.tween_property(self, "_swing_angle", 0.5, 0.42) \
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -1339,6 +1343,7 @@ func _draw_playground() -> void:
 			var sway := sin(_time * 1.6 + i) * 4.0
 			draw_line(Vector2(x, H), Vector2(x + sway, H - 34 - (i % 4) * 9),
 				Color(0.16, 0.38, 0.18, 0.55), 5.0)
+	_draw_swing()
 	var ball := _prop_texture("toy-ball")
 	_shadow(_ball_pos + Vector2(0, 26), Vector2(30, 8))
 	if ball != null:
@@ -1347,6 +1352,41 @@ func _draw_playground() -> void:
 	else:
 		_ball(_ball_pos, 27.0)
 	_draw_vignette("playground")
+
+## Animated left swing (v0.3.1): the painted swing was removed
+## from the background (tools/asset_pipeline/
+## clean_playground_swing.py) and chains + seat are drawn here,
+## rotating on the chain arc together with the pet. The right
+## painted swing remains scenery.
+func _draw_swing() -> void:
+	var angle := _swing_angle
+	var length := 242.0
+	var bottoms: Array[Vector2] = []
+	for pivot_x in [227.0, 287.0]:
+		var pivot := Vector2(pivot_x, 240)
+		var bottom := pivot + Vector2(sin(angle), cos(angle)) * length
+		bottoms.append(bottom)
+		draw_arc(pivot + Vector2(0, 2), 7, 0, TAU, 20,
+			Color(0.16, 0.20, 0.26), 3.0, true)
+		draw_line(pivot, bottom, Color(0.20, 0.22, 0.26), 3.4, true)
+		for i in range(1, 16):
+			var link := pivot.lerp(bottom, float(i) / 16.0)
+			draw_arc(link, 3.6, 0, TAU, 12,
+				Color(0.32, 0.34, 0.38), 1.8, true)
+	var dir := Vector2(cos(angle), -sin(angle))
+	var seat_l := bottoms[0] - dir * 24
+	var seat_r := bottoms[1] + dir * 24
+	var down := Vector2(sin(angle), cos(angle))
+	_shadow(Vector2(257 + sin(angle) * length, 512),
+		Vector2(58, 10))
+	draw_colored_polygon(PackedVector2Array([
+		seat_l, seat_r, seat_r + down * 13, seat_l + down * 13]),
+		Color(0.16, 0.38, 0.62))
+	draw_line(seat_l + down * 2, seat_r + down * 2,
+		Color(0.45, 0.68, 0.92), 4.0, true)
+	draw_line(seat_l + down * 13, seat_r + down * 13,
+		Color(0.08, 0.20, 0.38), 3.0, true)
+
 
 # ------------------------------------------------- themed homes (0.2.0)
 # Each home tells its character's story. All vector, cartoon style
@@ -1368,6 +1408,7 @@ func _cancel_ambient() -> void:
 		_ambient_tween.kill()
 	if is_instance_valid(pet):
 		pet.walking = false
+		pet.ambient_pose = ""
 	bubble_panel.visible = false
 	bubble_label.visible = false
 	_ambient_timer = randf_range(6.0, 12.0)
@@ -1393,6 +1434,7 @@ func _ambient_tick(delta: float) -> void:
 	var spot: Array = spots[_ambient_index]
 	var target: Vector2 = spot[0]
 	var generation := _ambient_generation
+	pet.ambient_pose = ""
 	pet.walking = true
 	pet.facing = 1.0 if target.x >= pet.position.x else -1.0
 	_ambient_tween = create_tween()
@@ -1403,6 +1445,14 @@ func _ambient_tick(delta: float) -> void:
 		return
 	pet.walking = false
 	pet.facing = 1.0
+	# Lux lives in his home with painted poses: reading at the
+	# library, napping by the throne, playing with the skull.
+	pet.ambient_pose = {
+		"ambient.lux.reading": "work",
+		"ambient.lux.throne": "sleep",
+		"ambient.lux.skull": "mischief",
+		"ambient.lux.potion": "happy",
+	}.get(str(spot[1]), "")
 	_show_bubble(t(str(spot[1])), 3.6)
 
 

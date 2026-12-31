@@ -338,16 +338,16 @@ public static class CharacterArt
             double FloatPx, double Skew)[]
         {
             // Lanterns: pendulum swing + float, counter-phase to arms.
-            ("Rig/lantern-left.png", 142, 148, 7, 1.7, 0.45, 3.2, 0),
-            ("Rig/lantern-right.png", 366, 182, 7, 1.9, 1.25, 3.2, 0),
+            ("Rig/lantern-left.png", 142, 148, 4.5, 1.7, 0.45, 3.2, 0),
+            ("Rig/lantern-right.png", 366, 182, 4.5, 1.9, 1.25, 3.2, 0),
             // Robe: gentle sway + skew so the hem trails the body.
-            ("Rig/body.png", 256, 492, 1.2, 1.6, 0, 0, 1.1),
-            ("Rig/feet-hem.png", 256, 468, 0.9, 1.6, 0.55, 0, 1.6),
-            // Arms counter-swing against each other.
-            ("Rig/arm-left.png", 208, 272, 8, 0.85, 0, 0, 0),
-            ("Rig/arm-right.png", 318, 272, 8, 0.85, 0.85, 0, 0),
-            ("Rig/head.png", 256, 228, 2.4, 2.4, 0.3, 0, 0),
-            ("Rig/hat.png", 256, 142, 4.2, 2.4, 1.05, 0, 0), // hat lag
+            ("Rig/body.png", 256, 492, 0.7, 1.6, 0, 0, 0.5),
+            ("Rig/feet-hem.png", 256, 468, 0.5, 1.6, 0.55, 0, 0.8),
+            // Arms counter-swing (v0.3.1: gentler, joints stay covered).
+            ("Rig/arm-left.png", 208, 272, 5, 0.85, 0, 0, 0),
+            ("Rig/arm-right.png", 318, 272, 5, 0.85, 0.85, 0, 0),
+            ("Rig/head.png", 256, 228, 1.4, 2.4, 0.3, 0, 0),
+            ("Rig/hat.png", 256, 142, 2.6, 2.4, 1.05, 0, 0), // hat lag
         };
         // All-or-nothing: resolve every layer before adding any, so a
         // missing file can never leave a partial, half-invisible Lux.
@@ -430,32 +430,32 @@ public static class CharacterArt
     {
         ["pixel"] = new[]
         {
-            ("Rig/tail.png", 335.0, 445.0, 6.0, 1.5, 0.4, 0.0, 0.0),
-            ("Rig/body.png", 256.0, 492.0, 1.1, 1.6, 0.0, 0.0, 0.8),
-            ("Rig/feet.png", 232.0, 458.0, 1.6, 0.85, 0.2, 0.0, 0.0),
-            ("Rig/arm-left.png", 168.0, 318.0, 7.0, 0.85, 0.0, 0.0, 0.0),
-            ("Rig/arm-right.png", 312.0, 318.0, 7.0, 0.85, 0.85, 0.0, 0.0),
-            ("Rig/head.png", 225.0, 292.0, 2.2, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/tail.png", 335.0, 445.0, 3.5, 1.5, 0.4, 0.0, 0.0),
+            ("Rig/body.png", 256.0, 492.0, 0.7, 1.6, 0.0, 0.0, 0.8),
+            ("Rig/feet.png", 232.0, 458.0, 0.0, 0.85, 0.2, 0.0, 0.0),
+            ("Rig/arm-left.png", 168.0, 318.0, 4.5, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 312.0, 318.0, 4.5, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/head.png", 225.0, 292.0, 1.4, 2.4, 0.3, 0.0, 0.0),
             ("Rig/accessory.png", 230.0, 122.0, 5.0, 1.4, 0.7, 1.6, 0.0),
         },
         ["bolt"] = new[]
         {
             ("Rig/tail.png", 256.0, 458.0, 2.4, 1.8, 0.3, 2.2, 0.0),
-            ("Rig/body.png", 256.0, 492.0, 1.0, 1.7, 0.0, 1.4, 0.6),
-            ("Rig/feet.png", 256.0, 452.0, 2.0, 1.8, 0.6, 2.2, 0.0),
-            ("Rig/arm-left.png", 172.0, 335.0, 7.0, 0.85, 0.0, 0.0, 0.0),
-            ("Rig/arm-right.png", 342.0, 335.0, 7.0, 0.85, 0.85, 0.0, 0.0),
-            ("Rig/head.png", 256.0, 318.0, 2.0, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/body.png", 256.0, 492.0, 0.7, 1.7, 0.0, 1.4, 0.6),
+            ("Rig/feet.png", 256.0, 452.0, 0.0, 1.8, 0.6, 2.2, 0.0),
+            ("Rig/arm-left.png", 172.0, 335.0, 4.5, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 342.0, 335.0, 4.5, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/head.png", 256.0, 318.0, 1.4, 2.4, 0.3, 0.0, 0.0),
             ("Rig/accessory.png", 256.0, 120.0, 4.0, 1.5, 0.7, 1.8, 0.0),
         },
         ["ember"] = new[]
         {
-            ("Rig/tail.png", 350.0, 420.0, 6.0, 1.5, 0.4, 0.0, 0.0),
-            ("Rig/body.png", 256.0, 492.0, 1.1, 1.6, 0.0, 0.0, 0.8),
-            ("Rig/feet.png", 248.0, 458.0, 1.6, 0.85, 0.2, 0.0, 0.0),
-            ("Rig/arm-left.png", 178.0, 365.0, 6.0, 0.85, 0.0, 0.0, 0.0),
-            ("Rig/arm-right.png", 292.0, 365.0, 6.0, 0.85, 0.85, 0.0, 0.0),
-            ("Rig/head.png", 232.0, 305.0, 2.2, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/tail.png", 350.0, 420.0, 3.5, 1.5, 0.4, 0.0, 0.0),
+            ("Rig/body.png", 256.0, 492.0, 0.7, 1.6, 0.0, 0.0, 0.8),
+            ("Rig/feet.png", 248.0, 458.0, 0.0, 0.85, 0.2, 0.0, 0.0),
+            ("Rig/arm-left.png", 178.0, 365.0, 4.0, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 292.0, 365.0, 4.0, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/head.png", 232.0, 305.0, 1.4, 2.4, 0.3, 0.0, 0.0),
             ("Rig/accessory.png", 238.0, 318.0, 2.4, 1.6, 0.7, 0.0, 0.0),
         },
     };

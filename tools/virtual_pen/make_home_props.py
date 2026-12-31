@@ -306,6 +306,27 @@ def build_moon_lamp():
            material("StarGlow", (1.0, 0.80, 0.35), 0.4,
                     emission=(1.0, 0.75, 0.30), emission_strength=1.8),
            20, 14)
+    # v0.3.1 detail pass: brass cradle ring around the crescent,
+    # carved base trim, hanging star charms and a warm glow core,
+    # so the lamp reads as a crafted object, not a flat moon cutout.
+    brass = material("LampBrass", (0.66, 0.48, 0.20), 0.32,
+                     metallic=0.85, noise_scale=8.0, noise_amount=0.1)
+    torus("Cradle", (0, 0, 1.95), 0.58, 0.035, brass,
+          rot=(math.radians(90), 0, 0))
+    torus("BaseTrim", (0, 0, 0.15), 0.42, 0.035, brass)
+    torus("PoleCollar", (0, 0, 1.42), 0.09, 0.03, brass)
+    sphere("GlowCore", (-0.20, -0.08, 1.95), (0.11, 0.07, 0.24),
+           material("GlowCore", (1.0, 0.92, 0.66), 0.35,
+                    emission=(1.0, 0.86, 0.50), emission_strength=2.6),
+           24, 16)
+    for i, (x, z) in enumerate([(-0.52, 1.78), (-0.46, 1.52),
+                                (0.50, 1.30)]):
+        cylinder("CharmChain", (x, 0, z + 0.14), 0.012, 0.26, brass,
+                 vertices=8)
+        sphere("CharmStar", (x, 0, z), (0.075, 0.04, 0.075),
+               material("CharmGlow%d" % i, (0.55, 0.92, 0.95), 0.35,
+                        emission=(0.40, 0.88, 0.92),
+                        emission_strength=1.6), 16, 10)
 
 
 def build_plant_pot():
@@ -357,6 +378,31 @@ def build_star_rug():
             finish(star, gold)
         except Exception:
             cylinder("RugStar", (x, y, 0.085), s, 0.03, gold, vertices=5)
+    # v0.3.1 detail pass: woven border rings, edge fringe and a
+    # crescent medallion; the old rug was one flat purple disc.
+    border = material("RugBorder", (0.30, 0.20, 0.48), 0.95,
+                      noise_scale=12.0, noise_amount=0.22)
+    for radius, tube in ((1.02, 0.045), (0.86, 0.03)):
+        ring = torus("RugBorder", (0, 0, 0.075), radius, tube, border)
+        ring.scale = (1.25, 0.78, 0.55)
+        bpy.ops.object.transform_apply(scale=True)
+    fringe = material("RugFringe", (0.88, 0.76, 0.52), 0.9,
+                      noise_scale=10.0, noise_amount=0.15)
+    for i in range(36):
+        a = i * math.tau / 36
+        x, y = math.cos(a) * 1.34, math.sin(a) * 0.86
+        cylinder("Fringe", (x, y, 0.035), 0.018, 0.16, fringe,
+                 rot=(math.radians(90), 0, -a), vertices=6)
+    crescent = cylinder("RugCrescent", (0, 0, 0.10), 0.20, 0.035, gold,
+                        vertices=36)
+    cutter = cylinder("RugCrescentCut", (0.09, 0, 0.10), 0.16, 0.06,
+                      vertices=36)
+    mod = crescent.modifiers.new("Cut", 'BOOLEAN')
+    mod.operation = 'DIFFERENCE'
+    mod.object = cutter
+    bpy.context.view_layer.objects.active = crescent
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    bpy.data.objects.remove(cutter, do_unlink=True)
 
 
 def build_toy_ball():
@@ -478,6 +524,31 @@ def build_lux_book():
     cylinder("BookCandle", (0.92, -0.42, 0.48), 0.13, 0.74,
              material("BookWax", (0.94, 0.88, 0.76), 0.45,
                       noise_scale=8.0, noise_amount=0.08))
+    # v0.3.1 detail pass: layered page stack, gold corner caps,
+    # ribbon bookmark and an ink pot with quill beside the candle.
+    for side in (-1, 1):
+        for layer_i in range(3):
+            box("PageStack", (side * 0.50, -0.015,
+                              0.205 + layer_i * 0.018),
+                (0.50, 0.66, 0.016), pages, 0.008,
+                rot=(0, math.radians(side * -7), 0))
+        for cy in (-0.62, 0.62):
+            box("GoldCorner", (side * 0.98, cy, 0.20),
+                (0.10, 0.10, 0.10), gold, 0.02,
+                rot=(0, math.radians(side * -7), 0))
+    box("Ribbon", (0.10, -0.78, 0.16), (0.07, 0.42, 0.015),
+        material("Ribbon", (0.72, 0.16, 0.30), 0.6), 0.006,
+        rot=(0, 0, math.radians(9)))
+    cylinder("InkPot", (-0.95, -0.45, 0.16), 0.16, 0.32,
+             material("InkPot", (0.16, 0.14, 0.30), 0.35,
+                      metallic=0.4), vertices=24)
+    cylinder("InkSurface", (-0.95, -0.45, 0.33), 0.12, 0.02,
+             material("Ink", (0.10, 0.20, 0.55), 0.2,
+                      emission=(0.10, 0.25, 0.70),
+                      emission_strength=0.5), vertices=24)
+    quill = sphere("Quill", (-0.88, -0.45, 0.50), (0.045, 0.02, 0.20),
+                   material("Quill", (0.96, 0.94, 0.88), 0.7), 18, 12)
+    quill.rotation_euler = (math.radians(18), math.radians(20), 0)
     sphere("BookFlame", (0.92, -0.42, 1.02), (0.07, 0.07, 0.16),
            material("BookFlame", (1.0, 0.72, 0.28), 0.4,
                     emission=(1.0, 0.62, 0.20), emission_strength=3.0),
@@ -709,6 +780,7 @@ PROPS = {
     "icon-cake": (build_cake_icon, "pixel", 2.7),
     "icon-star-candy": (build_star_candy_icon, "lux", 2.8),
     "icon-sprout-snack": (build_sprout_snack_icon, "pixel", 2.7),
+    "icon-star-rug": (build_star_rug, "lux", 2.9),
 }
 
 # Lighting matched to each painted home: warm key from the right,

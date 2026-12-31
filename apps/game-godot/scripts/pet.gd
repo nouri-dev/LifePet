@@ -28,6 +28,7 @@ var back_view := false
 var working := false
 var mischief := false
 var locked := false
+var ambient_pose := "" # home activity pose (presentation only)
 
 var _blink_timer := 0.0
 var _time := 0.0
@@ -172,8 +173,8 @@ func _build_lux_sprite() -> void:
 ## the spine bone, lower vertices the hem bone, blended in between,
 ## so the robe bends softly instead of rotating as one rigid card.
 func _build_robe_mesh() -> void:
-	var cols := 6
-	var rows := 8
+	var cols := 8
+	var rows := 12
 	var x0 := 104.0
 	var x1 := 408.0
 	var y0 := 12.0
@@ -186,7 +187,7 @@ func _build_robe_mesh() -> void:
 			var x := lerpf(x0, x1, float(c) / float(cols - 1))
 			var y := lerpf(y0, y1, float(r) / float(rows - 1))
 			points.append(Vector2(x, y))
-			var w := clampf((452.0 - y) / 170.0, 0.0, 1.0)
+			var w := clampf((470.0 - y) / 250.0, 0.0, 1.0)
 			w = w * w * (3.0 - 2.0 * w) # smoothstep blend
 			spine_w.append(w)
 			hem_w.append(1.0 - w)
@@ -212,6 +213,8 @@ func _build_robe_mesh() -> void:
 
 
 func _lux_pose() -> String:
+	if ambient_pose != "" and not walking:
+		return ambient_pose
 	if back_view:
 		return "back" # painted back view while leaving through the door
 	if walking:
@@ -288,6 +291,8 @@ func _build_sprite_rig(character: String) -> void:
 
 
 func _sprite_pose() -> String:
+	if ambient_pose != "" and not walking:
+		return ambient_pose
 	if back_view:
 		return "back"
 	if walking:
@@ -344,28 +349,29 @@ func _animate_sprite_rig(delta: float) -> void:
 		- absf(sin(phase)) * 3.0 * walk
 	var body: Node2D = _sprite_layers.get("body")
 	if body != null:
-		body.rotation = sin(phase) * 0.018 * walk + sin(t * 2.6) * 0.008
-		body.scale = Vector2(1.0, 1.0 + sin(t * 2.6) * 0.010)
+		body.rotation = sin(phase) * 0.010 * walk + sin(t * 2.6) * 0.005
+		body.scale = Vector2(1.0, 1.0 + sin(t * 2.6) * 0.005)
 	var tail: Node2D = _sprite_layers.get("tail")
 	if tail != null:
-		tail.rotation = sin(phase - 0.7) * (0.10 if walking else 0.045)
+		tail.rotation = sin(phase - 0.7) * (0.055 if walking else 0.028)
 	var feet: Node2D = _sprite_layers.get("feet")
 	if feet != null:
-		feet.rotation = sin(phase - 0.4) * 0.03 * walk
-		feet.position.y += sin(t * 3.1) * 0.6
+		# Feet stay planted: rotating/translating the paw layer
+		# over the body read as a second pair of feet (v0.3.1).
+		feet.rotation = 0.0
 	var arm_l: Node2D = _sprite_layers.get("arm-left")
 	if arm_l != null:
-		arm_l.rotation = swing * (0.30 if walking else 0.07)
+		arm_l.rotation = swing * (0.17 if walking else 0.04)
 	var arm_r: Node2D = _sprite_layers.get("arm-right")
 	if arm_r != null:
-		arm_r.rotation = -swing * (0.30 if walking else 0.07)
+		arm_r.rotation = -swing * (0.17 if walking else 0.04)
 	var head: Node2D = _sprite_layers.get("head")
 	if head != null:
-		head.rotation = sin(phase) * 0.035 * walk + sin(t * 1.9) * 0.022
-		head.scale = Vector2(1.0, 0.965 if blink > 0.5 else 1.0)
+		head.rotation = sin(phase) * 0.020 * walk + sin(t * 1.9) * 0.014
+		head.scale = Vector2(1.0, 0.982 if blink > 0.5 else 1.0)
 	var accessory: Node2D = _sprite_layers.get("accessory")
 	if accessory != null:
-		accessory.rotation = sin(phase - 0.9) * (0.09 if walking else 0.04)
+		accessory.rotation = sin(phase - 0.9) * (0.05 if walking else 0.025)
 		var glow := 0.95 + 0.12 * (0.5 + 0.5 * sin(t * 3.6))
 		accessory.modulate = Color(glow, glow, glow) if working \
 			else Color.WHITE
@@ -403,32 +409,33 @@ func _animate_lux_rig(delta: float) -> void:
 	var swing := sin(phase)
 	# Root bob + spine lean/breathing (soft robe bend via mesh skin).
 	(_bones["root"] as Bone2D).position = Vector2(256,
-		492 - absf(sin(phase)) * 10.0 * walk - sin(t * 2.6) * 1.6)
+		492 - absf(sin(phase)) * 6.0 * walk - sin(t * 2.6) * 1.0)
 	(_bones["spine"] as Bone2D).rotation = \
-		sin(phase) * 0.030 * walk + sin(t * 2.6) * 0.012 \
-		+ facing * 0.045 * walk
-	(_bones["spine"] as Bone2D).scale = Vector2(1, 1 + sin(t * 2.6) * 0.012)
+		sin(phase) * 0.016 * walk + sin(t * 2.6) * 0.007 \
+		+ facing * 0.026 * walk
+	# No spine scale breathing: stretching the skinned robe against
+	# the separate head layer tore the chest open (v0.3.1).
 	# Hem sway lags the walk through a spring; mesh lower verts follow.
 	(_bones["hem"] as Bone2D).rotation = _spring_to("hem",
-		sin(phase - 0.6) * (0.055 if walking else 0.016), 46.0, 7.5, delta)
+		sin(phase - 0.6) * (0.030 if walking else 0.010), 46.0, 7.5, delta)
 	# Arm counter-swing (IK-ish: lanterns counter the same-side arm).
-	(_bones["arm-left"] as Bone2D).rotation = swing * (0.34 if walking else 0.10)
-	(_bones["arm-right"] as Bone2D).rotation = -swing * (0.34 if walking else 0.10)
+	(_bones["arm-left"] as Bone2D).rotation = swing * (0.19 if walking else 0.05)
+	(_bones["arm-right"] as Bone2D).rotation = -swing * (0.19 if walking else 0.05)
 	(_bones["head"] as Bone2D).rotation = \
-		sin(phase) * 0.045 * walk + sin(t * 1.9) * 0.030
+		sin(phase) * 0.024 * walk + sin(t * 1.9) * 0.016
 	# Hat lag spring, extra tilt when sleepy.
 	(_bones["hat"] as Bone2D).rotation = _spring_to("hat",
-		sin(phase - 0.8) * (0.07 if walking else 0.035), 34.0, 5.5, delta)
+		sin(phase - 0.8) * (0.045 if walking else 0.022), 34.0, 5.5, delta)
 	for i in range(2):
 		var key := "lantern-left" if i == 0 else "lantern-right"
 		var bone: Bone2D = _bones[key]
 		var base: Vector2 = BONES[key][1]
 		var parent_pos: Vector2 = BONES["spine"][1]
 		bone.position = base - parent_pos + Vector2(
-			sin(t * 2.1 + i * 1.7) * 5.0,
-			sin(t * 2.6 + i * 2.2) * (9.0 if walking else 6.0))
+			sin(t * 2.1 + i * 1.7) * 3.0,
+			sin(t * 2.6 + i * 2.2) * (5.0 if walking else 3.5))
 		bone.rotation = _spring_to(key,
-			sin(phase + i * 1.9) * (0.20 if walking else 0.11), 40.0, 6.0, delta)
+			sin(phase + i * 1.9) * (0.12 if walking else 0.07), 40.0, 6.0, delta)
 		var glow := 0.92 + 0.14 * (0.5 + 0.5 * sin(t * 3.4 + i * 2.0))
 		bone.modulate = Color(glow, glow, glow) if working else Color(0.96, 0.96, 0.96)
 	var sparkles: Bone2D = _bones["sparkles"]
@@ -483,10 +490,10 @@ func _process(delta: float) -> void:
 			_jump_t = -1.0
 	# Squash-and-stretch breathing / walk bounce / jump stretch.
 	var speed := 9.0 if walking else 2.6
-	var amp := 0.055 if walking else 0.028
+	var amp := 0.030 if walking else 0.016
 	var squash := sin(_time * speed) * amp
 	if _jump_t >= 0.0:
-		squash += sin(clampf(_jump_t / 0.62, 0.0, 1.0) * PI) * 0.10
+		squash += sin(clampf(_jump_t / 0.62, 0.0, 1.0) * PI) * 0.055
 	scale = Vector2(_base_scale.x * facing * (1.0 - squash * 0.7),
 		_base_scale.y * (1.0 + squash))
 	if _rig != null:
