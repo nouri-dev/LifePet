@@ -111,7 +111,7 @@ func _ready() -> void:
 	_load_strings()
 	_build_ui()
 	pet = PetScene.new()
-	pet.scale = Vector2(1.18, 1.18)
+	pet.scale = Vector2(0.98, 0.98)
 	pet.position = PET_HOME
 	add_child(pet)
 	_seen_result_id = str(store.last_intent_result().get("IntentId", ""))
@@ -147,7 +147,7 @@ func _process(delta: float) -> void:
 			260 - (1.0 - cos(_swing_angle)) * 242.0)
 	_ambient_tick(delta)
 	if bubble_panel.visible and is_instance_valid(pet):
-		bubble_panel.position = pet.position + Vector2(-110, -318)
+		bubble_panel.position = Vector2(clampf(pet.position.x - 110, 16, W - 256), clampf(pet.position.y - 318, 132, H - 90))
 		bubble_label.position = bubble_panel.position + Vector2(14, 8)
 	_poll_timer += delta
 	if _poll_timer >= 0.5 and not _animating:
@@ -210,6 +210,8 @@ func _build_ui() -> void:
 	# Top bar: rounded dark panel with title + actions.
 	_panel(layer, Rect2(14, 12, W - 28, 58), Color(0.07, 0.10, 0.19, 0.94), 16)
 	title_label = _label(layer, Vector2(34, 24), 28, Color.WHITE)
+	title_label.size = Vector2(500, 40)
+	title_label.clip_text = true
 	whistle_button = _button(layer, Vector2(560, 21), Vector2(240, 40), _on_whistle)
 	outside_button = _button(layer, Vector2(812, 21), Vector2(240, 40), _on_go_outside)
 	language_button = _button(layer, Vector2(1064, 21), Vector2(182, 40), _toggle_language)
@@ -217,6 +219,9 @@ func _build_ui() -> void:
 	# Status pill under the top bar.
 	_panel(layer, Rect2(14, 80, 520, 40), Color(0.10, 0.14, 0.10, 0.78), 20)
 	status_label = _label(layer, Vector2(34, 88), 19, Color(1, 0.95, 0.75))
+	status_label.size = Vector2(480, 32)
+	status_label.clip_text = true
+	status_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 	# Note on the door when the house is empty.
 	note_label = _label(layer, Vector2(DOOR_X - 92, 330), 18, Color(0.25, 0.18, 0.10))
@@ -262,16 +267,20 @@ func _build_ui() -> void:
 
 
 func _build_stats_panel(layer: Node) -> void:
-	_panel(layer, Rect2(14, 540, 330, 166), Color(0.07, 0.11, 0.09, 0.88), 16)
-	level_label = _label(layer, Vector2(34, 550), 20, Color(1, 0.90, 0.55))
-	stage_label = _label(layer, Vector2(150, 554), 15, Color(0.85, 0.92, 0.85))
+	_panel(layer, Rect2(14, 508, 356, 198), Color(0.07, 0.11, 0.09, 0.88), 16)
+	level_label = _label(layer, Vector2(34, 516), 20, Color(1, 0.90, 0.55))
+	level_label.size = Vector2(316, 28)
+	level_label.clip_text = true
+	stage_label = _label(layer, Vector2(34, 546), 15, Color(0.85, 0.92, 0.85))
+	stage_label.size = Vector2(316, 24)
+	stage_label.clip_text = true
 	var rows := [
 		["Health", "game.statsHealth", Color(0.35, 0.85, 0.45)],
 		["Hunger", "game.statsHunger", Color(0.98, 0.65, 0.30)],
 		["Happiness", "game.statsHappiness", Color(0.98, 0.55, 0.70)],
 		["Energy", "game.statsEnergy", Color(0.40, 0.75, 0.98)],
 	]
-	var y := 588.0
+	var y := 582.0
 	for row in rows:
 		var name_label := _label(layer, Vector2(34, y - 4), 16, Color(0.88, 0.94, 0.88))
 		name_label.name = "stat_name_" + row[0]
@@ -279,8 +288,8 @@ func _build_stats_panel(layer: Node) -> void:
 		name_label.add_to_group("stat_names")
 		stat_name_labels[row[0]] = name_label
 		var bar := ProgressBar.new()
-		bar.position = Vector2(132, y)
-		bar.size = Vector2(150, 13)
+		bar.position = Vector2(128, y)
+		bar.size = Vector2(170, 13)
 		bar.min_value = 0
 		bar.max_value = 100
 		bar.show_percentage = false
@@ -300,7 +309,7 @@ func _build_stats_panel(layer: Node) -> void:
 		bar.add_theme_stylebox_override("fill", fill)
 		layer.add_child(bar)
 		stat_bars[row[0]] = bar
-		stat_values[row[0]] = _label(layer, Vector2(292, y - 4), 15, Color.WHITE)
+		stat_values[row[0]] = _label(layer, Vector2(308, y - 4), 15, Color.WHITE)
 		y += 27.0
 
 
@@ -388,7 +397,7 @@ func _set_view(v: String) -> void:
 	if not _animating and store.loaded and store.location() == "Home":
 		pet.position = PET_HOME if v == "house" else \
 			Vector2(1118, 438) if v == "shop" else Vector2(640, 500)
-		pet.scale = Vector2(0.60, 0.60) if v == "shop" else Vector2(1.18, 1.18)
+		pet.scale = Vector2(0.60, 0.60) if v == "shop" else Vector2(0.98, 0.98)
 	_refresh()
 	queue_redraw()
 
@@ -440,6 +449,9 @@ func _refresh() -> void:
 		else t("game.emptyNote")
 	# Door note fully cleared/hidden once the pet is home again —
 	# no stale faded label left on the door after the animation.
+	if loc != "Home":
+		bubble_panel.visible = false
+		bubble_label.visible = false
 	note_label.visible = note_label.text != ""
 	note_label.modulate = Color(1, 1, 1, 1)
 	coin_label.text = "🪙 " + t("game.coins").replace(

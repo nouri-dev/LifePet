@@ -184,7 +184,7 @@ func _build_lux_sprite() -> void:
 	# Lantern glow halos + star-core clasp glow (Core levels drive
 	# alpha/scale in _animate_lux_rig; additive so they read as light).
 	for glow_pos in [Vector2(142, 190), Vector2(366, 224)]:
-		var glow := _glow_polygon(64.0, Color(0.35, 0.95, 0.92, 0.30))
+		var glow := _glow_polygon(42.0, Color(0.35, 0.95, 0.92, 0.16))
 		glow.position = glow_pos
 		glow.z_index = 0
 		_rig.add_child(glow)
@@ -498,10 +498,10 @@ func _animate_sprite_rig(delta: float) -> void:
 		feet.rotation = 0.0
 	var arm_l: Node2D = _sprite_layers.get("arm-left")
 	if arm_l != null:
-		arm_l.rotation = swing * (0.17 if walking else 0.04)
+		arm_l.rotation = swing * (0.07 if walking else 0.02)
 	var arm_r: Node2D = _sprite_layers.get("arm-right")
 	if arm_r != null:
-		arm_r.rotation = -swing * (0.17 if walking else 0.04)
+		arm_r.rotation = -swing * (0.07 if walking else 0.02)
 	var head: Node2D = _sprite_layers.get("head")
 	if head != null:
 		# Head (and ears) lag the walk through a soft spring and
@@ -589,8 +589,8 @@ func _animate_lux_rig(delta: float) -> void:
 	(_bones["hem"] as Bone2D).rotation = _spring_to("hem",
 		sin(phase - 0.6) * (0.030 if walking else 0.010), 46.0, 7.5, delta)
 	# Arm counter-swing (IK-ish: lanterns counter the same-side arm).
-	(_bones["arm-left"] as Bone2D).rotation = swing * (0.19 if walking else 0.05)
-	(_bones["arm-right"] as Bone2D).rotation = -swing * (0.19 if walking else 0.05)
+	(_bones["arm-left"] as Bone2D).rotation = swing * (0.09 if walking else 0.025)
+	(_bones["arm-right"] as Bone2D).rotation = -swing * (0.09 if walking else 0.025)
 	(_bones["head"] as Bone2D).rotation = \
 		sin(phase) * 0.024 * walk + sin(t * 1.9) * 0.016
 	# Hat magic (Core mood): droop = tilted + sunk, focused = still
@@ -623,7 +623,7 @@ func _animate_lux_rig(delta: float) -> void:
 		# Lantern glow: Core level sets brightness; pulse only while
 		# real work runs (agent/focus), gentle breathing otherwise.
 		var pulse := 0.5 + 0.5 * sin(t * (5.2 if lux_pulse else 2.2) + i * 2.0)
-		var glow := 0.55 + 0.62 * lux_lantern \
+		var glow := 0.72 + 0.38 * lux_lantern \
 			+ (0.16 * pulse if lux_pulse else 0.05 * pulse)
 		bone.modulate = Color(glow, glow, glow)
 		if i < _lantern_glows.size():
@@ -632,9 +632,9 @@ func _animate_lux_rig(delta: float) -> void:
 				sin(t * 2.1 + i * 1.7) * 3.0,
 				sin(t * 2.6 + i * 2.2) * (5.0 if walking else 3.5))
 			var halo_a := clampf(lux_lantern, 0.0, 1.0) \
-				* (0.55 + 0.45 * pulse if lux_pulse else 0.8)
+				* (0.35 + 0.30 * pulse if lux_pulse else 0.5)
 			halo.modulate.a = halo_a
-			var halo_s := 0.7 + 0.55 * lux_lantern
+			var halo_s := 0.55 + 0.35 * lux_lantern
 			halo.scale = Vector2(halo_s, halo_s)
 	# Star core: clasp glow steps with Core brightness/level.
 	if _star_glow != null:

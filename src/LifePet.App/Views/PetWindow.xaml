@@ -58,7 +58,7 @@
             <!-- Speech bubble -->
             <Border Background="#F2FFFFFF" CornerRadius="12" Padding="10,7" Margin="8,4"
                     BorderBrush="#33000000" BorderThickness="1">
-                <TextBlock Text="{Binding BubbleText}" TextWrapping="Wrap"
+                <TextBlock Text="{Binding BubbleText}" TextWrapping="Wrap" MaxWidth="262" TextAlignment="Center"
                            FontSize="13" Foreground="#1B2A1B" />
             </Border>
 
@@ -136,9 +136,9 @@
             <!-- stats -->
             <Border Background="#CC1B2A1B" CornerRadius="10" Padding="9,5" Margin="8,2">
                 <StackPanel>
-                    <TextBlock Text="{Binding StatsLine}" Foreground="White"
+                    <TextBlock Text="{Binding StatsLine}" Foreground="White" TextWrapping="Wrap"
                                FontSize="12" TextAlignment="Center" />
-                    <TextBlock Text="{Binding StatsDetail}" Foreground="#CDE8CD"
+                    <TextBlock Text="{Binding StatsDetail}" Foreground="#CDE8CD" TextWrapping="Wrap"
                                FontSize="11" TextAlignment="Center" />
                 </StackPanel>
             </Border>

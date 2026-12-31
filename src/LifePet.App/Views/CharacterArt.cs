@@ -422,8 +422,8 @@ public static class CharacterArt
             ("Rig/body.png", 256, 492, 0.7, 1.6, 0, 0, 0.5),
             ("Rig/feet-hem.png", 256, 468, 0.5, 1.6, 0.55, 0, 0.8),
             // Arms counter-swing (v0.3.1: gentler, joints stay covered).
-            ("Rig/arm-left.png", 208, 272, 5, 0.85, 0, 0, 0),
-            ("Rig/arm-right.png", 318, 272, 5, 0.85, 0.85, 0, 0),
+            ("Rig/arm-left.png", 208, 272, 2.5, 0.85, 0, 0, 0),
+            ("Rig/arm-right.png", 318, 272, 2.5, 0.85, 0.85, 0, 0),
             ("Rig/head.png", 256, 228, 1.4, 2.4, 0.3, 0, 0),
             // Hat magic (Core mood): droop handled after sway below,
             // focused = still/serious, joyful = lively bounce.
@@ -531,8 +531,8 @@ public static class CharacterArt
             ("Rig/tail.png", 335.0, 445.0, 3.5, 1.5, 0.4, 0.0, 0.0),
             ("Rig/body.png", 256.0, 492.0, 0.7, 1.6, 0.0, 0.0, 0.8),
             ("Rig/feet.png", 232.0, 458.0, 0.0, 0.85, 0.2, 0.0, 0.0),
-            ("Rig/arm-left.png", 168.0, 318.0, 4.5, 0.85, 0.0, 0.0, 0.0),
-            ("Rig/arm-right.png", 312.0, 318.0, 4.5, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/arm-left.png", 168.0, 318.0, 2.0, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 312.0, 318.0, 2.0, 0.85, 0.85, 0.0, 0.0),
             ("Rig/head.png", 225.0, 292.0, 1.4, 2.4, 0.3, 0.0, 0.0),
             ("Rig/eyelids.png", 225.0, 292.0, 1.4, 2.4, 0.3, 0.0, 0.0),
             ("Rig/accessory.png", 230.0, 122.0, 4.2, 1.4, 0.7, 1.6, 0.0),
@@ -542,8 +542,8 @@ public static class CharacterArt
             ("Rig/tail.png", 256.0, 458.0, 2.4, 1.8, 0.3, 2.2, 0.0),
             ("Rig/body.png", 256.0, 492.0, 0.7, 1.7, 0.0, 1.4, 0.6),
             ("Rig/feet.png", 256.0, 452.0, 0.0, 1.8, 0.6, 2.2, 0.0),
-            ("Rig/arm-left.png", 172.0, 335.0, 4.5, 0.85, 0.0, 0.0, 0.0),
-            ("Rig/arm-right.png", 342.0, 335.0, 4.5, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/arm-left.png", 172.0, 335.0, 2.0, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 342.0, 335.0, 2.0, 0.85, 0.85, 0.0, 0.0),
             ("Rig/head.png", 256.0, 318.0, 1.4, 2.4, 0.3, 0.0, 0.0),
             ("Rig/accessory.png", 256.0, 120.0, 4.0, 1.5, 0.7, 1.8, 0.0),
         },
@@ -554,8 +554,8 @@ public static class CharacterArt
             ("Rig/tail.png", 350.0, 420.0, 2.2, 1.5, 0.4, 0.0, 0.0),
             ("Rig/body.png", 256.0, 492.0, 0.7, 1.6, 0.0, 0.0, 0.8),
             ("Rig/feet.png", 248.0, 458.0, 0.0, 0.85, 0.2, 0.0, 0.0),
-            ("Rig/arm-left.png", 178.0, 365.0, 4.0, 0.85, 0.0, 0.0, 0.0),
-            ("Rig/arm-right.png", 292.0, 365.0, 4.0, 0.85, 0.85, 0.0, 0.0),
+            ("Rig/arm-left.png", 178.0, 365.0, 1.6, 0.85, 0.0, 0.0, 0.0),
+            ("Rig/arm-right.png", 292.0, 365.0, 1.6, 0.85, 0.85, 0.0, 0.0),
             // Gentler head tilt and a scarf collar that rides the
             // body's exact sway (same pivot/degrees/phase/skew):
             // the enlarged scarf hides the neck junction and must
