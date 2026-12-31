@@ -56,6 +56,9 @@ public sealed class PetEngine
         {
             // Agent session started: the pet wakes and watches, no food yet.
             State.Energy = Clamp(State.Energy + 2);
+            // Lux: lanterns flare + pulse while the agent works.
+            LuxAbilities.Evaluate(State, e.Timestamp,
+                new LuxAbilityContext(AgentWorking: true));
             return new ActivityResult(0, false, "msg.agentWorking",
                 Args(("source", e.Source), ("name", State.Name)), null);
         }
@@ -64,6 +67,7 @@ public sealed class PetEngine
         {
             State.Happiness = Clamp(State.Happiness - 6);
             State.Energy = Clamp(State.Energy - 3);
+            LuxAbilities.Evaluate(State, e.Timestamp);
             var failDiary = AddDiary(e.Timestamp, "diary.buildFailed.title",
                 "diary.buildFailed.text", Args(("source", e.Source), ("name", State.Name)));
             return new ActivityResult(0, false, "msg.buildFailed", Args(), failDiary);
@@ -75,6 +79,7 @@ public sealed class PetEngine
             e.Timestamp - last < RewardCooldown)
         {
             State.Happiness = Clamp(State.Happiness + 2);
+            LuxAbilities.Evaluate(State, e.Timestamp);
             return new ActivityResult(0, true, "msg.cooldown", Args(), null);
         }
         State.LastRewardAt[key] = e.Timestamp;
@@ -116,6 +121,23 @@ public sealed class PetEngine
                  ("name", State.Name), ("xp", xp.ToString())));
 
         UpdateLevelAndEvolution(e.Timestamp);
+        // Lux abilities react to the real event: commit / green build /
+        // focus burst sparkles, flare lanterns, lift the hat and feed
+        // the star core (levels already updated above).
+        var starBefore = State.LuxStarCoreLevel;
+        LuxAbilities.Evaluate(State, e.Timestamp, new LuxAbilityContext(
+            Sparkle: e.Tag switch
+            {
+                "commit" => LuxSparkleEvent.Commit,
+                "build-success" => LuxSparkleEvent.BuildSuccess,
+                "focus-session" => LuxSparkleEvent.Focus,
+                _ => LuxSparkleEvent.None,
+            }));
+        if (LuxAbilities.IsLux(State) && State.LuxStarCoreLevel > starBefore)
+            AddDiary(e.Timestamp, "diary.luxStarCore.title",
+                "diary.luxStarCore.text",
+                Args(("name", State.Name),
+                     ("level", State.LuxStarCoreLevel.ToString())));
         return new ActivityResult(xp, false, MessageKeyFor(e),
             Args(("xp", xp.ToString()), ("name", State.Name),
                  ("coins", coins.ToString())), diary, coins);
@@ -131,7 +153,12 @@ public sealed class PetEngine
     public IReadOnlyList<DiaryEntry> Tick(DateTimeOffset now)
     {
         var generated = new List<DiaryEntry>();
-        if (State.IsDead) { State.LastTickAt = now; return generated; }
+        if (State.IsDead)
+        {
+            State.LastTickAt = now;
+            LuxAbilities.Evaluate(State, now);
+            return generated;
+        }
 
         var before = State.ConditionAt(State.LastTickAt);
         var elapsedDays = Math.Max(0, (now - State.LastTickAt).TotalDays);
@@ -198,6 +225,9 @@ public sealed class PetEngine
                 Args(("name", State.Name))));
 
         State.LastTickAt = now;
+        // Ability levels follow condition/energy as time passes
+        // (lanterns dim, hat droops, star core fades when critical).
+        LuxAbilities.Evaluate(State, now);
         return generated;
     }
 
@@ -207,6 +237,8 @@ public sealed class PetEngine
     {
         var lost = Math.Min(EmergencyUnlockXpPenalty, State.Xp);
         State.Xp -= lost;
+        LuxAbilities.Evaluate(State, now,
+            new LuxAbilityContext(LockEnded: true));
         State.Happiness = Clamp(State.Happiness - 10);
         UpdateLevelAndEvolution(now);
         return AddDiary(now, "diary.emergencyUnlock.title", "diary.emergencyUnlock.text",
@@ -214,17 +246,29 @@ public sealed class PetEngine
     }
 
     /// <summary>Diary entry for falling asleep on an app (lock or nap).</summary>
-    public DiaryEntry RecordLockStarted(string appName, LockKind kind, DateTimeOffset now) =>
-        AddDiary(now,
+    public DiaryEntry RecordLockStarted(string appName, LockKind kind, DateTimeOffset now)
+    {
+        // Sovereign lock: Lux on a distraction app gets the seal;
+        // every other character/kind stays the plain lock.
+        LuxAbilities.Evaluate(State, now,
+            new LuxAbilityContext(LockStarted: kind));
+        if (State.LuxSovereignLock)
+            return AddDiary(now, "diary.luxSovereign.title",
+                "diary.luxSovereign.text",
+                Args(("name", State.Name), ("app", appName)));
+        return AddDiary(now,
             kind == LockKind.WorkNap ? "diary.nap.title" : "diary.lock.title",
             kind == LockKind.WorkNap ? "diary.nap.text" : "diary.lock.text",
             Args(("name", State.Name), ("app", appName)));
+    }
 
     /// <summary>Diary entry for waking up / unlocking an app. Emergency
     /// unlocks already get their own penalty entry, so they are skipped here.</summary>
     public DiaryEntry? RecordLockEnded(
         string appName, LockKind kind, UnlockTrigger trigger, DateTimeOffset now)
     {
+        LuxAbilities.Evaluate(State, now,
+            new LuxAbilityContext(LockEnded: true));
         if (trigger == UnlockTrigger.Emergency) return null;
         var textKey = trigger switch
         {
@@ -240,6 +284,9 @@ public sealed class PetEngine
     public DiaryEntry RecordMischief(
         MischiefAction action, string detail, DateTimeOffset now)
     {
+        // Mischief bursts Lux's sparkles (Core-timed, not ambient).
+        LuxAbilities.Evaluate(State, now,
+            new LuxAbilityContext(Sparkle: LuxSparkleEvent.Mischief));
         var textKey = action switch
         {
             MischiefAction.OpenStaleProject => "diary.mischiefProject.text",
@@ -249,6 +296,18 @@ public sealed class PetEngine
         return AddDiary(now, "diary.mischief.title", textKey,
             Args(("name", State.Name), ("detail", detail)));
     }
+
+    /// <summary>A whistle reached the pet: Lux answers with a sparkle
+    /// burst and a joyful hat. No diary spam for a whistle.</summary>
+    public void RecordWhistle(DateTimeOffset now) =>
+        LuxAbilities.Evaluate(State, now,
+            new LuxAbilityContext(Sparkle: LuxSparkleEvent.Whistle));
+
+    /// <summary>Focus session started/stopped in a shell: lanterns and
+    /// hat follow the real focus state immediately.</summary>
+    public void RefreshFocusState(bool focusActive, DateTimeOffset now) =>
+        LuxAbilities.Evaluate(State, now,
+            new LuxAbilityContext(FocusActive: focusActive));
 
     public static EvolutionStage StageForLevel(int level) => level switch
     {

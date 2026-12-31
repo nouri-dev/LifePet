@@ -46,6 +46,10 @@ public interface IPetService
     void RecordLockStarted(string appName, LockKind kind);
     void RecordLockEnded(string appName, LockKind kind, UnlockTrigger trigger);
     void RecordMischief(MischiefAction action, string detail);
+    /// <summary>A whistle reached the pet (Lux sparkle burst, Core).</summary>
+    void RecordWhistle();
+    /// <summary>Focus session started/stopped (Lux lanterns/hat, Core).</summary>
+    void RefreshFocusState(bool focusActive);
     /// <summary>Game world could not be launched: recorded in history and
     /// the diary with the exact error, so the failure is never silent.</summary>
     void RecordGameLaunchFailed(string detail);
@@ -239,6 +243,20 @@ public sealed class PetService : IPetService
             { ["action"] = action.ToString(), ["detail"] = detail });
         FlushDiary();
         Save();
+    }
+
+    public void RecordWhistle()
+    {
+        _engine.RecordWhistle(DateTimeOffset.Now);
+        Save();
+        StateChanged?.Invoke();
+    }
+
+    public void RefreshFocusState(bool focusActive)
+    {
+        _engine.RefreshFocusState(focusActive, DateTimeOffset.Now);
+        Save();
+        StateChanged?.Invoke();
     }
 
     public void RecordGameLaunchFailed(string detail)

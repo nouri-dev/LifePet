@@ -328,5 +328,16 @@
   "character.pixel.greeting": "Hi! I'm Pixel 🐾",
   "character.lux.greeting": "Greetings. I am Lux, the star-mage. ✨",
   "character.bolt.greeting": "Hello! I'm Bolt. Systems ready. 🤖",
-  "character.ember.greeting": "Hi hi! I'm Ember! 🦊"
+  "character.ember.greeting": "Hi hi! I'm Ember! 🦊",
+  "msg.luxBuild": "Green build; my lanterns glow in your honor ✨",
+  "msg.luxFocus": "Focus begun. The lanterns are lit; I stand guard 🏮",
+  "msg.luxSovereignLock": "The sovereign seal rests on {app}; only real activity moves me ☾",
+  "msg.luxSovereignStir": "I heard the whistle, but the sovereign seal does not open for whistles; bring real activity ☾",
+  "msg.luxUnlocked": "The pact is kept; the seal is lifted. Well done ✨",
+  "lock.sovereignTitle": "Sovereign lock ☾",
+  "lock.sovereignText": "Lux sits on {app} under the sovereign seal.\n{reason}\nA whistle will not open this seal; finish a {minutes}-minute focus or land a commit and he will step aside himself.",
+  "diary.luxSovereign.title": "The sovereign seal",
+  "diary.luxSovereign.text": "{name} sealed {app} as sovereign; only real activity lifts the seal.",
+  "diary.luxStarCore.title": "The star core brightens",
+  "diary.luxStarCore.text": "{name}'s crescent clasp reached level {level}; real progress, real light."
 }

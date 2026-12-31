@@ -124,5 +124,8 @@
   "character.ember.stage.baby": "Fox cub",
   "character.ember.stage.teen": "Teen fox",
   "character.ember.stage.adult": "Swift fox",
-  "character.ember.stage.legend": "Flame of the forest"
+  "character.ember.stage.legend": "Flame of the forest",
+  "ability.lux.lantern": "The lanterns glow with real work 🏮",
+  "ability.lux.sovereign": "The sovereign seal holds; only real activity opens it ☾",
+  "ability.lux.starCore": "Star core level {level} ✨"
 }

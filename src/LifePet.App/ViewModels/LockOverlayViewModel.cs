@@ -2,6 +2,7 @@ using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using LifePet.App.Services;
+using LifePet.App.Views;
 using LifePet.Core;
 
 namespace LifePet.App.ViewModels;
@@ -27,6 +28,18 @@ public sealed partial class LockOverlayViewModel : ObservableObject
     public FlowDirection FlowDirection => Loc.FlowDirection;
 
     public bool IsDistractionLock => Kind == LockKind.DistractionLock;
+
+    /// <summary>Sovereign lock: Lux holding a distraction lock gets
+    /// his seal, pose and sovereign wording; everyone else keeps the
+    /// plain sleeping-pet lock.</summary>
+    public bool IsSovereignLock { get; }
+    public string CharacterId { get; }
+    public PetCondition Condition { get; }
+    public CharacterArt.LuxArt LuxArt { get; }
+    public Visibility SovereignArtVisibility =>
+        IsSovereignLock ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility PlainArtVisibility =>
+        IsSovereignLock ? Visibility.Collapsed : Visibility.Visible;
     public Visibility DistractionButtonsVisibility =>
         IsDistractionLock ? Visibility.Visible : Visibility.Collapsed;
 
@@ -35,17 +48,25 @@ public sealed partial class LockOverlayViewModel : ObservableObject
     public LockOverlayViewModel(
         ILocalizationService loc, string petName, string appName,
         LockKind kind, string reasonKey, int shortFocusMinutes,
+        string characterId, PetCondition condition,
+        CharacterArt.LuxArt luxArt,
         Action onWhistle, Action onEmergency,
         Action? onStartShortFocus = null, Action? onCheckCommit = null)
     {
         Loc = loc;
         Kind = kind;
+        CharacterId = characterId;
+        Condition = condition;
+        LuxArt = luxArt;
+        IsSovereignLock = luxArt.SovereignLock
+            && kind == LockKind.DistractionLock;
         _onWhistle = onWhistle;
         _onEmergency = onEmergency;
         _onStartShortFocus = onStartShortFocus;
         _onCheckCommit = onCheckCommit;
-        TitleText = Loc.Format(kind == LockKind.WorkNap ? "lock.napTitle" : "lock.title");
-        var bodyKey = kind switch
+        TitleText = Loc.Format(IsSovereignLock ? "lock.sovereignTitle"
+            : kind == LockKind.WorkNap ? "lock.napTitle" : "lock.title");
+        var bodyKey = IsSovereignLock ? "lock.sovereignText" : kind switch
         {
             LockKind.WorkNap => "lock.napText",
             LockKind.DistractionLock => "lock.distractionText",

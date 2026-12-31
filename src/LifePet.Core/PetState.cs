@@ -111,6 +111,44 @@ public sealed class PetState
     public int PlaygroundCountToday { get; set; }
     public string PlaygroundDay { get; set; } = "";
 
+    // ---- Lux's five exclusive abilities (v0.3.2) -------------------
+    // Core computes these levels (see LuxAbilities) and persists them
+    // in state.json; both shells (WPF desktop, Godot house) only
+    // render them. Defaults are the calm idle presentation, so old
+    // state files load with a sane Lux.
+
+    /// <summary>Lantern-glow brightness 0..1 (agent work / green build /
+    /// focus = bright, idle = gentle, sleepy/critical = dim).</summary>
+    public double LuxLanternLevel { get; set; } = 0.65;
+
+    /// <summary>True while the lanterns pulse (real work in progress).</summary>
+    public bool LuxLanternPulse { get; set; }
+
+    /// <summary>Magic-sparkles burst end (unix seconds, fractional).
+    /// Shells show star particles while now &lt; this instant; Core sets
+    /// it on whistle/commit/build-success/mischief/focus only, so the
+    /// sparkles are never a permanent decoration.</summary>
+    public double LuxSparkleUntilUnix { get; set; }
+
+    /// <summary>Sparkle burst intensity 0..1 chosen by Core per event.</summary>
+    public double LuxSparkleIntensity { get; set; }
+
+    /// <summary>Hat-magic mood: "calm" | "focused" | "joyful" | "droop".
+    /// Shells animate the bent hat + star charms from this word only.</summary>
+    public string LuxHatMood { get; set; } = "calm";
+
+    /// <summary>Sovereign-lock presentation: true only while Lux holds
+    /// a distraction lock. Whistle never opens it (LockPolicy); real
+    /// activity (focus/commit) or the emergency button ends it.</summary>
+    public bool LuxSovereignLock { get; set; }
+
+    /// <summary>Star-core level 0..5 from real progress (XP/level).</summary>
+    public int LuxStarCoreLevel { get; set; }
+
+    /// <summary>Star-core crescent-clasp brightness 0..1: rises with
+    /// <see cref="LuxStarCoreLevel"/>, dims when sick/critical/dead.</summary>
+    public double LuxStarCoreBrightness { get; set; } = 0.25;
+
 
     public PetCondition ConditionAt(DateTimeOffset now)
     {

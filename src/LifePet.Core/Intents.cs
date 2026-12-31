@@ -130,6 +130,11 @@ public static class IntentProcessor
                     or WhistleHomeOutcome.AlreadyHome;
                 if (outcome == WhistleHomeOutcome.ComesHome)
                     state.Location = PetLocation.Home;
+                // Lux answers a whistle with sparkles in the house too
+                // (Core-timed burst persisted for the Godot shell).
+                if (accepted)
+                    LuxAbilities.Evaluate(state, now,
+                        new LuxAbilityContext(Sparkle: LuxSparkleEvent.Whistle));
                 reasonKey = LocationRules.MessageKey(outcome);
                 break;
             }
@@ -166,6 +171,7 @@ public static class IntentProcessor
                 // switch preserves every stat (see CharacterRegistry).
                 accepted = CharacterRegistry.TrySwitch(
                     state, intent.CharacterId, language, out _);
+                if (accepted) LuxAbilities.Evaluate(state, now);
                 reasonKey = accepted
                     ? "game.character.selected"
                     : "game.character.unknown";

@@ -26,12 +26,27 @@ public static class CharacterArt
     public const double Width = 180;
     public const double Height = 200;
 
+    /// <summary>Lux ability levels computed by Core (v0.3.2); this
+    /// shell only renders them. Null = calm defaults.</summary>
+    public sealed record LuxArt(
+        double LanternLevel = 0.65, bool LanternPulse = false,
+        string HatMood = "calm", bool SovereignLock = false,
+        double StarBrightness = 0.25, int StarLevel = 0)
+    {
+        public static LuxArt FromState(PetState state) => new(
+            state.LuxLanternLevel, state.LuxLanternPulse,
+            state.LuxHatMood, state.LuxSovereignLock,
+            state.LuxStarCoreBrightness, state.LuxStarCoreLevel);
+    }
+
     public static Canvas Build(
         string characterId, PetCondition condition, PetVisualState visual,
-        double eyeScaleY, bool pawUp, bool sparkles = false)
+        double eyeScaleY, bool pawUp, bool sparkles = false,
+        LuxArt? lux = null)
     {
         var canvas = new Canvas { Width = Width, Height = Height, Opacity = 1 };
-        var mood = new Mood(condition, visual, eyeScaleY, pawUp);
+        var mood = new Mood(condition, visual, eyeScaleY, pawUp,
+            lux ?? new LuxArt());
         // Contact shadow under every character.
         Add(canvas, Ellipse(90, 190, 52, 9, Brush("#33000000")));
         switch (CharacterRegistry.Find(characterId).Id)
@@ -47,6 +62,11 @@ public static class CharacterArt
                 DrawSpritePack(canvas, "pixel", mood,
                     () => DrawPixel(canvas, mood)); break;
         }
+        if (CharacterRegistry.Find(characterId).Id == "lux")
+        {
+            DrawStarCoreGlow(canvas, mood.Lux);
+            if (mood.Lux.SovereignLock) DrawSovereignSeal(canvas);
+        }
         if (sparkles && CharacterRegistry.Find(characterId).Id == "lux")
             DrawSparkles(canvas);
         if (condition == PetCondition.Dead)
@@ -56,6 +76,45 @@ public static class CharacterArt
         else if (condition is PetCondition.Sick or PetCondition.Critical)
             Add(canvas, Text("✚", 140, 10, 18, "#C0392B"));
         return canvas;
+    }
+
+    /// <summary>Star-core crescent clasp glow: radius/alpha step with
+    /// the Core brightness (progress up, critical dim).</summary>
+    private static void DrawStarCoreGlow(Canvas c, LuxArt lux)
+    {
+        var r = 7 + 15 * lux.StarBrightness;
+        var glow = Ellipse(90, 108, r, r,
+            Brush($"#{((int)(170 * lux.StarBrightness)):X2}F5C542"));
+        Bob(glow, 1.6, 1.5);
+        Add(c, glow);
+    }
+
+    /// <summary>Sovereign-lock seal: gold/teal crescent ring around
+    /// Lux while he holds a distraction lock (Core flag).</summary>
+    private static void DrawSovereignSeal(Canvas c)
+    {
+        foreach (var (r, color, width) in new[]
+                 { (86.0, "#B3F5C542", 3.0), (76.0, "#8C17BEBB", 2.4) })
+        {
+            var ring = new Ellipse
+            {
+                Width = r * 2, Height = r * 2.12,
+                Stroke = Brush(color), StrokeThickness = width,
+                Fill = Brushes.Transparent,
+            };
+            Canvas.SetLeft(ring, 90 - r);
+            Canvas.SetTop(ring, 102 - r * 1.06);
+            Add(c, ring);
+        }
+        Add(c, Text("☾", 80, -6, 24, "#F5C542"));
+        foreach (var (x, y) in new[]
+                 { (6.0, 96.0), (162.0, 96.0), (24.0, 168.0), (146.0, 168.0) })
+            Add(c, Path(
+                $"M {x},{y - 8} Q {x + 1.6},{y - 1.6} {x + 8},{y} " +
+                $"Q {x + 1.6},{y + 1.6} {x},{y + 8} " +
+                $"Q {x - 1.6},{y + 1.6} {x - 8},{y} " +
+                $"Q {x - 1.6},{y - 1.6} {x},{y - 8} Z",
+                Brush("#E6F5C542")));
     }
 
     /// <summary>Lux's magic sparkles: gold/cyan star bursts and light
@@ -86,7 +145,7 @@ public static class CharacterArt
 
     private sealed record Mood(
         PetCondition Condition, PetVisualState Visual,
-        double EyeScaleY, bool PawUp)
+        double EyeScaleY, bool PawUp, LuxArt Lux)
     {
         public bool Dead => Condition == PetCondition.Dead;
         public bool Sick => Condition is PetCondition.Sick or PetCondition.Critical;
@@ -261,10 +320,17 @@ public static class CharacterArt
     /// hat, arms and lanterns.</summary>
     private static void SwayAround(
         UIElement element, Point pivot, double degrees, double seconds,
-        double phase = 0, double floatPx = 0, double skewDegrees = 0)
+        double phase = 0, double floatPx = 0, double skewDegrees = 0,
+        double lidScaleY = 0, Point lidPivot = default)
     {
         var rotate = new RotateTransform(0, pivot.X, pivot.Y);
         var group = new TransformGroup();
+        // Painted eyelids (Pixel/Ember): reveal downward from the
+        // eye-top pivot first, then ride the head sway, so the lid
+        // can never detach from the eyes while the head tilts.
+        if (lidScaleY > 0)
+            group.Children.Add(new ScaleTransform(
+                1, lidScaleY, lidPivot.X, lidPivot.Y));
         group.Children.Add(rotate);
         var duration = TimeSpan.FromSeconds(seconds * 2);
         var swing = new DoubleAnimationUsingKeyFrames
@@ -311,7 +377,8 @@ public static class CharacterArt
 
     private static void DrawLuxSprite(Canvas c, Mood m)
     {
-        string? pose = m.Dead ? "dead.png"
+        string? pose = m.Lux.SovereignLock ? "lock.png"
+            : m.Dead ? "dead.png"
             : m.Condition == PetCondition.Critical ? "critical.png"
             : m.Condition == PetCondition.Sick ? "sick.png"
             : m.Hungry ? "hungry.png"
@@ -332,6 +399,17 @@ public static class CharacterArt
             return;
         }
 
+        // Lantern halos behind the rig: size/alpha from Core level,
+        // pulsing only while real work runs.
+        foreach (var lx in new[] { 24.0, 156.0 })
+        {
+            var r = 16 + 26 * m.Lux.LanternLevel;
+            var halo = Ellipse(lx, 74, r, r * 1.15,
+                Brush($"#{((int)(120 * m.Lux.LanternLevel)):X2}17BEBB"));
+            if (m.Lux.LanternPulse) Bob(halo, 3.2, 0.55);
+            else Bob(halo, 2.0, 1.8);
+            Add(c, halo);
+        }
         // Idle/walk: layered rig, parts move around their pivots.
         var layers = new (string File, double PivotX, double PivotY,
             double Degrees, double Seconds, double Phase,
@@ -347,7 +425,16 @@ public static class CharacterArt
             ("Rig/arm-left.png", 208, 272, 5, 0.85, 0, 0, 0),
             ("Rig/arm-right.png", 318, 272, 5, 0.85, 0.85, 0, 0),
             ("Rig/head.png", 256, 228, 1.4, 2.4, 0.3, 0, 0),
-            ("Rig/hat.png", 256, 142, 2.6, 2.4, 1.05, 0, 0), // hat lag
+            // Hat magic (Core mood): droop handled after sway below,
+            // focused = still/serious, joyful = lively bounce.
+            ("Rig/hat.png", 256, 142,
+                m.Lux.HatMood switch
+                {
+                    "focused" => 0.7, "joyful" => 5.5, "droop" => 0.8,
+                    _ => 2.6,
+                },
+                m.Lux.HatMood == "joyful" ? 0.55 : 2.4, 1.05,
+                m.Lux.HatMood == "joyful" ? 3.0 : 0, 0),
         };
         // All-or-nothing: resolve every layer before adding any, so a
         // missing file can never leave a partial, half-invisible Lux.
@@ -368,6 +455,17 @@ public static class CharacterArt
         {
             SwayAround(layer, Pivot(px, py), degrees, seconds, phase, floatPx, skew);
             Add(c, layer);
+        }
+        if (m.Lux.HatMood == "droop")
+        {
+            // Sleepy hat sinks and tilts over the skull (no separation:
+            // rotation stays around the hat pivot).
+            var hat = resolved[^1].Layer;
+            var pivot = Pivot(256, 142);
+            var group = new TransformGroup();
+            group.Children.Add(new RotateTransform(-9, pivot.X, pivot.Y));
+            group.Children.Add(new TranslateTransform(0, 3));
+            hat.RenderTransform = group;
         }
     }
 
@@ -436,7 +534,8 @@ public static class CharacterArt
             ("Rig/arm-left.png", 168.0, 318.0, 4.5, 0.85, 0.0, 0.0, 0.0),
             ("Rig/arm-right.png", 312.0, 318.0, 4.5, 0.85, 0.85, 0.0, 0.0),
             ("Rig/head.png", 225.0, 292.0, 1.4, 2.4, 0.3, 0.0, 0.0),
-            ("Rig/accessory.png", 230.0, 122.0, 5.0, 1.4, 0.7, 1.6, 0.0),
+            ("Rig/eyelids.png", 225.0, 292.0, 1.4, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/accessory.png", 230.0, 122.0, 4.2, 1.4, 0.7, 1.6, 0.0),
         },
         ["bolt"] = new[]
         {
@@ -450,13 +549,20 @@ public static class CharacterArt
         },
         ["ember"] = new[]
         {
-            ("Rig/tail.png", 350.0, 420.0, 3.5, 1.5, 0.4, 0.0, 0.0),
+            // Gentler, outward-biased tail swing: the tip must not
+            // dip under the hind paw (v0.3.2 fix, mirrors Godot).
+            ("Rig/tail.png", 350.0, 420.0, 2.2, 1.5, 0.4, 0.0, 0.0),
             ("Rig/body.png", 256.0, 492.0, 0.7, 1.6, 0.0, 0.0, 0.8),
             ("Rig/feet.png", 248.0, 458.0, 0.0, 0.85, 0.2, 0.0, 0.0),
             ("Rig/arm-left.png", 178.0, 365.0, 4.0, 0.85, 0.0, 0.0, 0.0),
             ("Rig/arm-right.png", 292.0, 365.0, 4.0, 0.85, 0.85, 0.0, 0.0),
-            ("Rig/head.png", 232.0, 305.0, 1.4, 2.4, 0.3, 0.0, 0.0),
-            ("Rig/accessory.png", 238.0, 318.0, 2.4, 1.6, 0.7, 0.0, 0.0),
+            // Gentler head tilt and a scarf collar that rides the
+            // body's exact sway (same pivot/degrees/phase/skew):
+            // the enlarged scarf hides the neck junction and must
+            // never lag away from it (v0.3.2, mirrors Godot).
+            ("Rig/head.png", 232.0, 305.0, 0.7, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/eyelids.png", 232.0, 305.0, 0.7, 2.4, 0.3, 0.0, 0.0),
+            ("Rig/accessory.png", 256.0, 492.0, 0.7, 1.6, 0.0, 0.0, 0.8),
         },
     };
 
@@ -484,8 +590,8 @@ public static class CharacterArt
             return;
         }
         // All-or-nothing layers, same rule as Lux (v0.0.10 lesson).
-        var resolved = new List<(Image Layer, double Px, double Py,
-            double Degrees, double Seconds, double Phase,
+        var resolved = new List<(Image Layer, string File, double Px,
+            double Py, double Degrees, double Seconds, double Phase,
             double FloatPx, double Skew)>();
         foreach (var spec in RigLayers[character])
         {
@@ -495,14 +601,29 @@ public static class CharacterArt
                 fallback();
                 return;
             }
-            resolved.Add((layer, spec.Px, spec.Py, spec.Degrees,
+            resolved.Add((layer, spec.File, spec.Px, spec.Py, spec.Degrees,
                 spec.Seconds, spec.Phase, spec.FloatPx, spec.Skew));
         }
-        foreach (var (layer, px, py, degrees, seconds, phase, floatPx, skew)
-                 in resolved)
+        // Blink amount from the view-model eye scale: 1 = open,
+        // 0.55 = half, 0.1 = fully closed (fast close, hold, open).
+        var blinkAmount = Math.Clamp((1 - m.EyeScaleY) / 0.9, 0, 1);
+        foreach (var (layer, file, px, py, degrees, seconds, phase,
+                      floatPx, skew) in resolved)
         {
-            SwayAround(layer, Pivot(px, py), degrees, seconds, phase,
-                floatPx, skew);
+            var isLids = file.Contains("eyelids");
+            if (isLids && blinkAmount < 0.02) continue;
+            if (isLids)
+            {
+                var lidPivot = character == "ember"
+                    ? Pivot(176, 196) : Pivot(216, 193);
+                SwayAround(layer, Pivot(px, py), degrees, seconds, phase,
+                    floatPx, skew, Math.Max(blinkAmount, 0.001), lidPivot);
+            }
+            else
+            {
+                SwayAround(layer, Pivot(px, py), degrees, seconds, phase,
+                    floatPx, skew);
+            }
             Add(c, layer);
         }
     }

@@ -22,6 +22,7 @@ extends Node2D
 var character_id := "pixel"
 var mood := "happy" # happy | hungry | sick | critical | dead | sleepy
 var blink := 0.0
+var blink_amount := 0.0 # 0 open .. 1 fully closed (eased curve)
 var facing := 1.0
 var walking := false
 var back_view := false
@@ -29,6 +30,15 @@ var working := false
 var mischief := false
 var locked := false
 var ambient_pose := "" # home activity pose (presentation only)
+# Lux ability levels from Core (v0.3.2): rendered, never computed here.
+var lux_lantern := 0.65
+var lux_pulse := false
+var lux_sparkle_until := 0.0 # unix seconds
+var lux_sparkle_intensity := 0.0
+var lux_hat := "calm" # calm | focused | joyful | droop
+var lux_sovereign := false
+var lux_star_brightness := 0.25
+var lux_star_level := 0
 
 var _blink_timer := 0.0
 var _time := 0.0
@@ -37,7 +47,9 @@ var _jump_t := -1.0
 var _lid_scale := 0.02
 # Spring state for pendulum parts (angle, angular velocity).
 var _spring := {"hat": [0.0, 0.0], "lantern-left": [0.0, 0.0],
-	"lantern-right": [0.0, 0.0], "hem": [0.0, 0.0]}
+	"lantern-right": [0.0, 0.0], "hem": [0.0, 0.0],
+	"spr-tail": [0.0, 0.0], "spr-head": [0.0, 0.0],
+	"spr-accessory": [0.0, 0.0]}
 
 # Lux painted sprite rig (512 canvas scaled into 180x200 local space).
 const SPRITE_SCALE := 0.37
@@ -67,8 +79,17 @@ var _eyelids: Array[Polygon2D] = []
 var _pose_textures: Dictionary = {}
 var _sprite_rig: Node2D
 var _sprite_layers: Dictionary = {}
+var _sprite_pivots: Dictionary = {}
+var _eyelid_node: Node2D
 var _sprite_character := ""
 var _sprite_ok := false
+var _last_pose := "__none__"
+var _pose_fade := 1.0
+var _land_t := -1.0
+var _lantern_glows: Array[Polygon2D] = []
+var _star_glow: Polygon2D
+var _pose_star_glow: Polygon2D
+var _sparkle_particles: CPUParticles2D
 # Texture cache shared by every Pet instance (path -> Texture2D or null).
 static var _texture_cache: Dictionary = {}
 static var _warned_missing: Dictionary = {}
@@ -160,13 +181,87 @@ func _build_lux_sprite() -> void:
 		lid.z_index = 5
 		(_bones["head"] as Bone2D).add_child(lid)
 		_eyelids.append(lid)
+	# Lantern glow halos + star-core clasp glow (Core levels drive
+	# alpha/scale in _animate_lux_rig; additive so they read as light).
+	for glow_pos in [Vector2(142, 190), Vector2(366, 224)]:
+		var glow := _glow_polygon(64.0, Color(0.35, 0.95, 0.92, 0.30))
+		glow.position = glow_pos
+		glow.z_index = 0
+		_rig.add_child(glow)
+		_lantern_glows.append(glow)
+	_star_glow = _glow_polygon(30.0, Color(1.0, 0.80, 0.30, 0.55))
+	_star_glow.position = Vector2(256, 308)
+	_star_glow.z_index = 6
+	_rig.add_child(_star_glow)
+	# Magic-sparkle star particles (emitted only during a Core burst).
+	_sparkle_particles = CPUParticles2D.new()
+	_sparkle_particles.position = Vector2(90, 96)
+	_sparkle_particles.amount = 26
+	_sparkle_particles.lifetime = 0.9
+	_sparkle_particles.emission_shape = CPUParticles2D.EMISSION_SHAPE_SPHERE
+	_sparkle_particles.emission_sphere_radius = 62.0
+	_sparkle_particles.direction = Vector2(0, -1)
+	_sparkle_particles.spread = 180.0
+	_sparkle_particles.initial_velocity_min = 8.0
+	_sparkle_particles.initial_velocity_max = 30.0
+	_sparkle_particles.gravity = Vector2(0, -14)
+	_sparkle_particles.scale_amount_min = 0.5
+	_sparkle_particles.scale_amount_max = 1.1
+	_sparkle_particles.texture = _star_texture()
+	_sparkle_particles.emitting = false
+	_sparkle_particles.z_index = 8
+	add_child(_sparkle_particles)
 	_pose_sprite = Sprite2D.new()
 	_pose_sprite.scale = Vector2(SPRITE_SCALE, SPRITE_SCALE)
 	_pose_base = Vector2(90, 188 - 256 * SPRITE_SCALE)
 	_pose_sprite.position = _pose_base
 	_pose_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(_pose_sprite)
+	_pose_star_glow = _glow_polygon(17.0, Color(1.0, 0.80, 0.30, 0.55))
+	_pose_star_glow.position = Vector2(90, 112)
+	_pose_star_glow.z_index = 6
+	_pose_star_glow.visible = false
+	add_child(_pose_star_glow)
 	_update_lux_sprite()
+
+
+## Soft radial glow disc (concentric alpha falloff baked into vertex
+## colors via a triangle fan) with additive blending.
+func _glow_polygon(radius: float, color: Color) -> Polygon2D:
+	var points := PackedVector2Array()
+	var colors := PackedColorArray()
+	points.append(Vector2.ZERO)
+	colors.append(color)
+	for i in range(25):
+		var a := TAU * float(i) / 24.0
+		points.append(Vector2(cos(a), sin(a)) * radius)
+		colors.append(Color(color.r, color.g, color.b, 0.0))
+	var tris: Array = []
+	for i in range(24):
+		tris.append(PackedInt32Array([0, i + 1, i + 2]))
+	var poly := Polygon2D.new()
+	poly.polygon = points
+	poly.vertex_colors = colors
+	poly.polygons = tris
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	poly.material = mat
+	return poly
+
+
+## Small gold four-point star texture for the sparkle particles,
+## generated in code (no asset file, no import cache).
+func _star_texture() -> Texture2D:
+	var size := 32
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in range(size):
+		for x in range(size):
+			var dx := absf(float(x) - 15.5) / 15.5
+			var dy := absf(float(y) - 15.5) / 15.5
+			var d := minf(dx, dy) + maxf(dx, dy) * 0.28
+			var a := clampf(1.0 - d * 1.9, 0.0, 1.0)
+			image.set_pixel(x, y, Color(1.0, 0.84, 0.35, a))
+	return ImageTexture.create_from_image(image)
 
 
 ## Robe/body as a skinned Polygon2D grid mesh: upper vertices follow
@@ -254,6 +349,8 @@ func _build_sprite_rig(character: String) -> void:
 	_sprite_character = character
 	_sprite_ok = false
 	_sprite_layers.clear()
+	_sprite_pivots.clear()
+	_eyelid_node = null
 	if _sprite_rig != null:
 		_sprite_rig.queue_free()
 	_sprite_rig = Node2D.new()
@@ -285,8 +382,32 @@ func _build_sprite_rig(character: String) -> void:
 		if sprite.texture == null:
 			return
 		node.add_child(sprite)
-		_sprite_rig.add_child(node)
-		_sprite_layers[str(layer.get("name", ""))] = node
+		var layer_name := str(layer.get("name", ""))
+		_sprite_pivots[layer_name] = pivot
+		if layer_name == "eyelids" and _sprite_layers.has("head"):
+			# Painted lids ride the head node itself, so tilt, jump
+			# and walk bob can never detach them from the eyes.
+			# Pivot is the eye-top line; scale.y reveals the lid.
+			node.position = pivot - (_sprite_pivots["head"] as Vector2)
+			# z is relative to the head *node* (z=0), not the head
+			# sprite (z=5): lids must sit above head, below accessory.
+			sprite.z_index = 6
+			(_sprite_layers["head"] as Node2D).add_child(node)
+			node.scale = Vector2(1.0, 0.001)
+			node.visible = false
+			_eyelid_node = node
+		elif character == "ember" and layer_name == "accessory" \
+				and _sprite_layers.has("body"):
+			# The enlarged leaf scarf is a collar hiding the neck
+			# junction (v0.3.2): it rides the body node itself, so
+			# it can never lag away from the seam it covers.
+			# z relative to the body node: above head (z=5).
+			node.position = pivot - (_sprite_pivots["body"] as Vector2)
+			sprite.z_index = 7
+			(_sprite_layers["body"] as Node2D).add_child(node)
+		else:
+			_sprite_rig.add_child(node)
+		_sprite_layers[layer_name] = node
 	_sprite_ok = _sprite_layers.size() >= 5
 
 
@@ -344,16 +465,32 @@ func _animate_sprite_rig(delta: float) -> void:
 	var t := _time
 	var walk := 1.0 if walking else 0.0
 	var phase := t * (9.0 if walking else 2.6)
-	var swing := sin(phase)
+	# Eased swing: linger a touch at the extremes, pass quicker
+	# through centre, like a real paw/tail pendulum.
+	var raw := sin(phase)
+	var swing := signf(raw) * pow(absf(raw), 0.78)
+	var breath := sin(t * 2.6)
+	# Walk bob (two steps per cycle) + weight shift side to side.
 	_sprite_rig.position.y = 188 - 492 * SPRITE_SCALE - _jump_offset() \
-		- absf(sin(phase)) * 3.0 * walk
+		- absf(sin(phase)) * 3.2 * walk - breath * 0.7
+	_sprite_rig.position.x = 90 - 256 * SPRITE_SCALE \
+		+ (-180.0 if facing < 0.0 else 0.0) + sin(phase) * 2.0 * walk
 	var body: Node2D = _sprite_layers.get("body")
 	if body != null:
-		body.rotation = sin(phase) * 0.010 * walk + sin(t * 2.6) * 0.005
-		body.scale = Vector2(1.0, 1.0 + sin(t * 2.6) * 0.005)
+		body.rotation = swing * 0.016 * walk + breath * 0.005
+		# Breathing chest + walk squash, kept gentle (v0.3.1 seams).
+		body.scale = Vector2(1.0 - breath * 0.003,
+			1.0 + breath * 0.006 - absf(sin(phase)) * 0.008 * walk)
 	var tail: Node2D = _sprite_layers.get("tail")
 	if tail != null:
-		tail.rotation = sin(phase - 0.7) * (0.055 if walking else 0.028)
+		# Secondary motion: the tail lags the body through a spring.
+		# Ember's big tail swings less and biased outward, so its
+		# tip never dips under the hind paw (v0.3.2 fix).
+		var tail_target := sin(phase - 0.7) * (0.055 if walking else 0.028)
+		if character_id == "ember":
+			tail_target = 0.022 + sin(phase - 0.7) \
+				* (0.034 if walking else 0.018)
+		tail.rotation = _spring_to("spr-tail", tail_target, 42.0, 6.5, delta)
 	var feet: Node2D = _sprite_layers.get("feet")
 	if feet != null:
 		# Feet stay planted: rotating/translating the paw layer
@@ -367,11 +504,38 @@ func _animate_sprite_rig(delta: float) -> void:
 		arm_r.rotation = -swing * (0.17 if walking else 0.04)
 	var head: Node2D = _sprite_layers.get("head")
 	if head != null:
-		head.rotation = sin(phase) * 0.020 * walk + sin(t * 1.9) * 0.014
-		head.scale = Vector2(1.0, 0.982 if blink > 0.5 else 1.0)
+		# Head (and ears) lag the walk through a soft spring and
+		# counter-bob against the breathing body. Ember tilts far
+		# less: its neck junction hides under the scarf collar and
+		# a wide tilt would open the seam (v0.3.2).
+		var gentle := 0.45 if character_id == "ember" else 1.0
+		var head_target := (swing * 0.024 * walk
+			+ sin(t * 1.9) * 0.014) * gentle
+		head.rotation = _spring_to("spr-head", head_target, 52.0, 7.5, delta)
+		var head_pivot: Vector2 = _sprite_pivots.get("head", Vector2(256, 300))
+		head.position = head_pivot + Vector2(
+			sin(phase) * 1.6 * walk * gentle,
+			(-absf(sin(phase)) * 2.2 * walk - breath * 1.1) * gentle)
+		if character_id == "bolt":
+			# Screen face: a gentle squash is its blink.
+			head.scale = Vector2(1.0, 1.0 - 0.038 * blink_amount)
+		else:
+			head.scale = Vector2.ONE
+	if _eyelid_node != null:
+		# Real painted lids (Pixel/Ember): reveal downward from
+		# the eye-top pivot on the eased blink curve.
+		_eyelid_node.visible = blink_amount > 0.02
+		_eyelid_node.scale = Vector2(1.0, maxf(blink_amount, 0.001))
 	var accessory: Node2D = _sprite_layers.get("accessory")
 	if accessory != null:
-		accessory.rotation = sin(phase - 0.9) * (0.05 if walking else 0.025)
+		# Sprout / antenna: springy secondary lag. Ember's scarf
+		# collar is parented to the body and must not lag (above).
+		if character_id == "ember":
+			accessory.rotation = 0.0
+		else:
+			var acc_target := sin(phase - 0.9) * (0.06 if walking else 0.03)
+			accessory.rotation = _spring_to(
+				"spr-accessory", acc_target, 58.0, 5.5, delta)
 		var glow := 0.95 + 0.12 * (0.5 + 0.5 * sin(t * 3.6))
 		accessory.modulate = Color(glow, glow, glow) if working \
 			else Color.WHITE
@@ -387,6 +551,12 @@ func _spring_to(key: String, target: float, stiffness: float,
 	state[0] = float(state[0]) + float(state[1]) * delta
 	_spring[key] = state
 	return float(state[0])
+
+
+## Core-timed sparkle burst still alive? (unix seconds from state)
+func _sparkles_active() -> bool:
+	return character_id == "lux" and lux_sparkle_intensity > 0.0 \
+		and Time.get_unix_time_from_system() < lux_sparkle_until
 
 
 func play_jump() -> void:
@@ -423,9 +593,23 @@ func _animate_lux_rig(delta: float) -> void:
 	(_bones["arm-right"] as Bone2D).rotation = -swing * (0.19 if walking else 0.05)
 	(_bones["head"] as Bone2D).rotation = \
 		sin(phase) * 0.024 * walk + sin(t * 1.9) * 0.016
-	# Hat lag spring, extra tilt when sleepy.
-	(_bones["hat"] as Bone2D).rotation = _spring_to("hat",
-		sin(phase - 0.8) * (0.045 if walking else 0.022), 34.0, 5.5, delta)
+	# Hat magic (Core mood): droop = tilted + sunk, focused = still
+	# and serious, joyful = bigger bounce, calm = gentle lag.
+	var hat_target := sin(phase - 0.8) * (0.045 if walking else 0.022)
+	var hat_lift := 0.0
+	match lux_hat:
+		"droop":
+			hat_target = -0.17 + sin(t * 1.7) * 0.012
+			hat_lift = 7.0
+		"focused":
+			hat_target = sin(phase - 0.8) * 0.010
+		"joyful":
+			hat_target = sin(t * 6.0) * 0.075
+			hat_lift = -absf(sin(t * 6.0)) * 6.0
+	var hat_bone := _bones["hat"] as Bone2D
+	hat_bone.rotation = _spring_to("hat", hat_target, 34.0, 5.5, delta)
+	hat_bone.position = (BONES["hat"][1] as Vector2) \
+		- (BONES["head"][1] as Vector2) + Vector2(0, hat_lift)
 	for i in range(2):
 		var key := "lantern-left" if i == 0 else "lantern-right"
 		var bone: Bone2D = _bones[key]
@@ -436,11 +620,32 @@ func _animate_lux_rig(delta: float) -> void:
 			sin(t * 2.6 + i * 2.2) * (5.0 if walking else 3.5))
 		bone.rotation = _spring_to(key,
 			sin(phase + i * 1.9) * (0.12 if walking else 0.07), 40.0, 6.0, delta)
-		var glow := 0.92 + 0.14 * (0.5 + 0.5 * sin(t * 3.4 + i * 2.0))
-		bone.modulate = Color(glow, glow, glow) if working else Color(0.96, 0.96, 0.96)
+		# Lantern glow: Core level sets brightness; pulse only while
+		# real work runs (agent/focus), gentle breathing otherwise.
+		var pulse := 0.5 + 0.5 * sin(t * (5.2 if lux_pulse else 2.2) + i * 2.0)
+		var glow := 0.55 + 0.62 * lux_lantern \
+			+ (0.16 * pulse if lux_pulse else 0.05 * pulse)
+		bone.modulate = Color(glow, glow, glow)
+		if i < _lantern_glows.size():
+			var halo := _lantern_glows[i]
+			halo.position = base + Vector2(0, 42) + Vector2(
+				sin(t * 2.1 + i * 1.7) * 3.0,
+				sin(t * 2.6 + i * 2.2) * (5.0 if walking else 3.5))
+			var halo_a := clampf(lux_lantern, 0.0, 1.0) \
+				* (0.55 + 0.45 * pulse if lux_pulse else 0.8)
+			halo.modulate.a = halo_a
+			var halo_s := 0.7 + 0.55 * lux_lantern
+			halo.scale = Vector2(halo_s, halo_s)
+	# Star core: clasp glow steps with Core brightness/level.
+	if _star_glow != null:
+		var star_pulse := 0.85 + 0.15 * sin(t * 3.0)
+		_star_glow.modulate.a = clampf(lux_star_brightness, 0.0, 1.0) * star_pulse
+		var star_s := 0.55 + 0.75 * lux_star_brightness
+		_star_glow.scale = Vector2(star_s, star_s)
 	var sparkles: Bone2D = _bones["sparkles"]
-	sparkles.visible = working
-	sparkles.modulate.a = 0.55 + 0.45 * sin(t * 4.2)
+	sparkles.visible = _sparkles_active()
+	sparkles.modulate.a = (0.55 + 0.45 * sin(t * 4.2)) \
+		* clampf(lux_sparkle_intensity, 0.0, 1.0)
 	sparkles.rotation = sin(t * 1.4) * 0.04
 	_lid_scale = lerpf(_lid_scale, 1.0 if blink > 0.5 else 0.02,
 		clampf(delta * 26.0, 0.0, 1.0))
@@ -472,7 +677,8 @@ func _animate_pose() -> void:
 			rot = sin(t * 9.0) * 0.02
 		"happy":
 			offset.y = -absf(sin(t * 6.0)) * 5.0
-	_pose_sprite.position = _pose_base + offset
+	_pose_sprite.position = _pose_base + offset \
+		+ Vector2(0, -_jump_offset())
 	_pose_sprite.rotation = rot
 	_pose_sprite.scale = Vector2(SPRITE_SCALE * (2.0 - squash),
 		SPRITE_SCALE * squash)
@@ -483,22 +689,68 @@ func _process(delta: float) -> void:
 	_blink_timer += delta
 	if _blink_timer > 3.4:
 		_blink_timer = 0.0
-	blink = 1.0 if _blink_timer < 0.14 else 0.0
+	# Natural blink: fast close (70ms), short hold, slower open
+	# (110ms), eased both ways. blink stays binary for Lux/vector.
+	var bt := _blink_timer
+	if bt < 0.07:
+		var k := bt / 0.07
+		blink_amount = k * k * (3.0 - 2.0 * k)
+	elif bt < 0.13:
+		blink_amount = 1.0
+	elif bt < 0.24:
+		var k := 1.0 - (bt - 0.13) / 0.11
+		blink_amount = k * k * (3.0 - 2.0 * k)
+	else:
+		blink_amount = 0.0
+	blink = 1.0 if blink_amount > 0.5 else 0.0
 	if _jump_t >= 0.0:
 		_jump_t += delta
 		if _jump_t > 0.62:
 			_jump_t = -1.0
+			_land_t = 0.0 # landing squash, not a hard stop
+	if _land_t >= 0.0:
+		_land_t += delta
+		if _land_t > 0.22:
+			_land_t = -1.0
 	# Squash-and-stretch breathing / walk bounce / jump stretch.
 	var speed := 9.0 if walking else 2.6
 	var amp := 0.030 if walking else 0.016
 	var squash := sin(_time * speed) * amp
 	if _jump_t >= 0.0:
 		squash += sin(clampf(_jump_t / 0.62, 0.0, 1.0) * PI) * 0.055
+	if _land_t >= 0.0:
+		squash -= sin(clampf(_land_t / 0.22, 0.0, 1.0) * PI) * 0.045
 	scale = Vector2(_base_scale.x * facing * (1.0 - squash * 0.7),
 		_base_scale.y * (1.0 + squash))
+	# Facing flip must mirror around the body centre (x=90), not the
+	# node origin: without this shift the pet teleported a full body
+	# width sideways on every direction change (v0.3.2 audit).
+	var flip_shift := -180.0 if facing < 0.0 else 0.0
 	if _rig != null:
-		_rig.position.y = 188 - 492 * SPRITE_SCALE - _jump_offset()
+		_rig.position = Vector2(90 - 256 * SPRITE_SCALE + flip_shift,
+			188 - 492 * SPRITE_SCALE - _jump_offset())
+	if _sprite_rig != null:
+		_sprite_rig.position.x = 90 - 256 * SPRITE_SCALE + flip_shift
+	_pose_base.x = 90.0 + flip_shift
+	if _sparkle_particles != null:
+		_sparkle_particles.position.x = 90.0 + flip_shift
+		_sparkle_particles.emitting = _sparkles_active()
+		_sparkle_particles.amount = maxi(4, int(26.0 * clampf(lux_sparkle_intensity, 0.15, 1.0)))
+	if _pose_star_glow != null:
+		_pose_star_glow.position.x = 90.0 + flip_shift
+		_pose_star_glow.visible = character_id == "lux" \
+			and _pose_sprite != null and _pose_sprite.visible
+		_pose_star_glow.modulate.a = clampf(lux_star_brightness, 0.0, 1.0) \
+			* (0.85 + 0.15 * sin(_time * 3.0))
 	_update_sprite()
+	# Pose<->rig transitions crossfade instead of popping.
+	var pose_now := _lux_pose() if character_id == "lux" else _sprite_pose()
+	if pose_now != _last_pose:
+		_last_pose = pose_now
+		_pose_fade = 0.0
+	_pose_fade = minf(1.0, _pose_fade + delta / 0.18)
+	if _pose_sprite != null and _pose_sprite.visible:
+		_pose_sprite.modulate.a = _pose_fade
 	_animate_lux_rig(delta)
 	_animate_sprite_rig(delta)
 	_animate_pose()
@@ -526,7 +778,20 @@ func set_mood_from_state(state: Dictionary) -> void:
 		mood = "sleepy"
 	else:
 		mood = "happy"
-	working = mood == "happy" and float(state.get("Happiness", 70)) >= 85.0
+	# Lux ability levels from Core (rendered only).
+	lux_lantern = clampf(float(state.get("LuxLanternLevel", 0.65)), 0.0, 1.0)
+	lux_pulse = bool(state.get("LuxLanternPulse", false))
+	lux_sparkle_until = float(state.get("LuxSparkleUntilUnix", 0.0))
+	lux_sparkle_intensity = clampf(
+		float(state.get("LuxSparkleIntensity", 0.0)), 0.0, 1.0)
+	lux_hat = str(state.get("LuxHatMood", "calm"))
+	lux_sovereign = bool(state.get("LuxSovereignLock", false))
+	lux_star_brightness = clampf(
+		float(state.get("LuxStarCoreBrightness", 0.25)), 0.0, 1.0)
+	lux_star_level = int(state.get("LuxStarCoreLevel", 0))
+	locked = lux_sovereign
+	working = mood == "happy" and (lux_pulse
+		or float(state.get("Happiness", 70)) >= 85.0)
 	_update_sprite()
 	queue_redraw()
 
@@ -553,18 +818,32 @@ func _bob() -> float:
 
 
 func _draw() -> void:
+	# Mirror drawn bits around the body centre on facing flip, same
+	# compensation as the child rigs in _process.
+	if facing < 0.0:
+		draw_set_transform(Vector2(-180, 0), 0.0, Vector2.ONE)
 	# Contact shadow: same soft layered ellipse under every
 	# character (sprite rig and vector packs alike).
-	_ellipse(Vector2(90, 193), Vector2(62, 11), Color(0, 0, 0, 0.12))
-	_ellipse(Vector2(90, 192), Vector2(48, 9), Color(0, 0, 0, 0.18))
-	_ellipse(Vector2(90, 191), Vector2(34, 7), Color(0, 0, 0, 0.20))
-	if character_id == "ember":
+	# Contact shadow shrinks and fades as the jump lifts the pet.
+	var jump_h := clampf(_jump_offset() / 44.0, 0.0, 1.0)
+	var sh_s := 1.0 - 0.34 * jump_h
+	var sh_a := 1.0 - 0.45 * jump_h
+	_ellipse(Vector2(90, 193), Vector2(62, 11) * sh_s,
+		Color(0, 0, 0, 0.12 * sh_a))
+	_ellipse(Vector2(90, 192), Vector2(48, 9) * sh_s,
+		Color(0, 0, 0, 0.18 * sh_a))
+	_ellipse(Vector2(90, 191), Vector2(34, 7) * sh_s,
+		Color(0, 0, 0, 0.20 * sh_a))
+	if character_id == "ember" and _sprite_rig != null and _sprite_rig.visible:
 		# Light halo separates Ember's orange fur from the wooden
-		# cabin background.
-		_ellipse(Vector2(90, 108), Vector2(84, 92),
-			Color(1.0, 0.94, 0.82, 0.20))
-		_ellipse(Vector2(90, 108), Vector2(72, 80),
-			Color(1.0, 0.94, 0.82, 0.14))
+		# cabin background. Rig only + soft: over pose sprites the
+		# disc read as a bubble the fox was trapped in (v0.3.2).
+		_ellipse(Vector2(90, 108), Vector2(80, 88),
+			Color(1.0, 0.94, 0.82, 0.10))
+		_ellipse(Vector2(90, 108), Vector2(68, 76),
+			Color(1.0, 0.94, 0.82, 0.07))
+	if character_id == "lux" and lux_sovereign:
+		_draw_sovereign_seal()
 	# Painted sprite rigs/poses are child nodes; vector drawing is
 	# only the missing-asset fallback.
 	if character_id != "lux" and not _sprite_ok \
@@ -1125,6 +1404,38 @@ func _line(points: Array, color: Color, width: float) -> void:
 	for p in points:
 		packed.append(p)
 	draw_polyline(packed, color, width, true)
+
+
+## Sovereign-lock seal: a slowly turning crescent ring of gold/teal
+## light around Lux while he holds a distraction lock. Display only;
+## Core set lux_sovereign, LockPolicy owns the unlock rules.
+func _draw_sovereign_seal() -> void:
+	var center := Vector2(90, 104)
+	var pulse := 0.75 + 0.25 * sin(_time * 2.4)
+	for ring in [[86.0, Color(0.96, 0.77, 0.26, 0.55 * pulse)],
+			[76.0, Color(0.09, 0.75, 0.73, 0.40 * pulse)]]:
+		var r: float = ring[0]
+		var points := PackedVector2Array()
+		for i in range(49):
+			var a := TAU * float(i) / 48.0
+			points.append(center + Vector2(cos(a) * r, sin(a) * r * 1.08))
+		draw_polyline(points, ring[1], 3.0, true)
+	# Crescent + orbiting star charms on the ring.
+	var crescent := PackedVector2Array()
+	for i in range(25):
+		var a := PI * 0.5 + PI * float(i) / 24.0
+		crescent.append(center + Vector2(0, -96)
+			+ Vector2(cos(a) * 13.0, sin(a) * 13.0))
+	for i in range(25):
+		var a := PI * 1.5 - PI * float(i) / 24.0
+		crescent.append(center + Vector2(6, -99)
+			+ Vector2(cos(a) * 10.5, sin(a) * 10.5))
+	draw_colored_polygon(crescent, Color(0.96, 0.77, 0.26, 0.95))
+	for i in range(4):
+		var a := _time * 0.7 + float(i) * TAU / 4.0
+		var pos := center + Vector2(cos(a) * 86.0, sin(a) * 93.0)
+		_star(pos, 7.0 + 2.0 * sin(_time * 3.0 + float(i)), 
+			Color(1.0, 0.84, 0.35, 0.9))
 
 
 func _draw_sparkles() -> void:

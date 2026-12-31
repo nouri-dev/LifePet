@@ -31,6 +31,7 @@ from scipy import ndimage
 sys.path.insert(0, str(Path(__file__).parent))
 from extract_character_sheets import RIGS, LAYER_ORDER  # noqa: E402
 import extract_lux_rig as lux_spec  # noqa: E402
+import make_eyelids  # noqa: E402
 
 CANVAS = 512
 
@@ -110,7 +111,14 @@ def fix_sprite_character(repo, character):
         cut |= dilate(masks["feet"], 3)
     else:
         px, py = pivots["tail"]
-        cut |= dilate(masks["tail"], 3) & ~ellipse_mask(px, py, 58, 58).astype(bool)
+        # Small overlap disc only: the old r=58 disc edge drew a
+        # visible arc seam across Ember's tail (v0.3.2 report).
+        # Ember gets no disc: its body polygon corner + disc read
+        # as a flat rectangle over the tail when it biased outward.
+        if character == "ember":
+            cut |= dilate(masks["tail"], 2)
+        else:
+            cut |= dilate(masks["tail"], 3) & ~ellipse_mask(px, py, 38, 38).astype(bool)
     hx, hy = pivots["head"]
     cut |= dilate(masks["head"], 3) & ~ellipse_mask(hx, hy, 98, 58).astype(bool)
     # Accessory stays painted over an inpainted body (scarf/sprout/
@@ -118,13 +126,40 @@ def fix_sprite_character(repo, character):
     # chest would open a hole when the accessory lags.
 
     body_mask = np.minimum(alpha, masks["body"])
+    if character == "ember":
+        # Cut the tail silhouette out of the body alpha: Ember's
+        # body polygon corner otherwise swung over the tail as a
+        # flat orange rectangle. Arms/head keep their overlap.
+        body_mask = np.where(dilate(masks["tail"], 2), 0.0, body_mask)
+    # Feather the body alpha along cut boundaries so no hard layer
+    # edge (tail seam) shows when the tail swings over the body.
+    edge = dilate(cut, 4) & ~cut
+    soft_mask = np.asarray(Image.fromarray(
+        (body_mask * 255).astype(np.uint8)).filter(
+        ImageFilter.GaussianBlur(2.4))).astype(np.float32) / 255
+    body_mask = np.where(edge, np.minimum(body_mask, soft_mask + 0.25),
+                         body_mask)
+    if character != "bolt":
+        # Body ends above the paw strip; inpainted fur below the
+        # hind paw read as a detached orange fragment.
+        body_mask = body_mask * poly_mask(
+            [(0, 0), (512, 0), (512, 458), (0, 458)], feather=3)
     if character == "bolt":
         # Only the hover ring protrudes below the chest polygon.
         body_mask = np.where(dilate(masks["tail"], 3)
                              | dilate(masks["feet"], 3),
                              0.0, body_mask)
     hidden = (cut | dilate(masks["accessory"], 2)) & (alpha > 0.35)
+    if character == "ember":
+        # Inpaint the whole tail overlap on the body too: the dark
+        # outline shadow stored there swung out as a brown block
+        # when the tail biased outward.
+        hidden |= dilate(masks["tail"], 2) & (alpha > 0.35)
     known = (alpha > 0.4) & ~hidden & (masks["body"] > 0.2) & ~cut
+    if character == "ember":
+        # Dark hind-paw colour must not bleed into the fur inpaint
+        # revealed when the tail swings away from the body.
+        known &= rgba[:, :, :3].astype(np.float32).mean(axis=2) > 75
     body = inpaint(rgba, hidden & (masks["body"] > 0.2), known)
 
     layers = {}
@@ -136,6 +171,20 @@ def fix_sprite_character(repo, character):
             mask = np.maximum(masks[name], ellipse_mask(px, py, 38, 38))
             if character == "bolt" and name == "tail":
                 mask = masks[name]
+            if character == "ember" and name == "tail":
+                # The tail polygon caught a detached hind-paw fragment
+                # below the tail; it swung with the tail and the tip
+                # read as passing under the paw. Keep the tail only:
+                # no arm/feet strip, largest connected component.
+                mask = mask * (1 - dilate(masks["arm-right"], 2))
+                mask = mask * poly_mask(
+                    [(0, 0), (512, 0), (512, 448), (0, 448)], feather=3)
+                solid = (mask > 0.35) & (alpha > 0.35)
+                lab, count = ndimage.label(solid)
+                if count > 1:
+                    sizes = ndimage.sum(solid, lab, range(1, count + 1))
+                    mask = np.where(lab == int(np.argmax(sizes)) + 1,
+                                    mask, 0.0)
             layers[name] = layer(rgba, mask)
         elif name == "head":
             # Accessory (sprout/antenna) must not duplicate here.
@@ -145,6 +194,13 @@ def fix_sprite_character(repo, character):
                 mask = dilate(masks[name], 7) * poly_mask(
                     [(40, 30), (470, 30), (470, 306), (40, 306)],
                     feather=5)
+                # The head layer carried a chunk of the white tail
+                # tip beside the cheek; it moved with head tilt and
+                # left a seam. The tail layer (behind) shows there.
+                mask = mask * (1 - dilate(masks["tail"], 3)
+                               * poly_mask([(352, 110), (512, 110),
+                                            (512, 330), (352, 330)],
+                                           feather=4))
             else:
                 mask = masks[name] * (1 - dilate(masks["accessory"], 2))
             layers[name] = layer(rgba, mask)
@@ -161,11 +217,86 @@ def fix_sprite_character(repo, character):
                 mask = poly_mask([(104, 452), (392, 452), (396, 494),
                                   (100, 494)])
                 mask = mask * (1 - dilate(masks["arm-left"], 3)) \
-                    * (1 - dilate(masks["arm-right"], 3))
+                    * (1 - dilate(masks["arm-right"], 3)) \
+                    * (1 - dilate(masks["tail"], 3))
             layers[name] = layer(rgba, mask)
         else:  # accessory
-            layers[name] = layer(rgba, masks[name])
+            mask = masks[name]
+            if character == "ember":
+                # Scarf polygon carried body/tail fur with a dark
+                # outline arc that smeared over the tail when the
+                # scarf lagged. Keep the scarf band only.
+                mask = mask * poly_mask(
+                    [(110, 295), (352, 295), (352, 335), (310, 365),
+                     (240, 392), (190, 398), (110, 358)], feather=4)
+                mask = mask * (1 - dilate(masks["tail"], 2))
+                # Keep only the green scarf pixels (+2px fringe):
+                # orange fur in the polygon swung as a solid block.
+                rgb = rgba[:, :, :3].astype(np.int16)
+                green = (rgb[:, :, 1] > rgb[:, :, 0] + 3) \
+                    & (rgb[:, :, 1] > rgb[:, :, 2] + 30)
+                mask = mask * dilate(green.astype(np.float32), 2)
+            layers[name] = layer(rgba, mask)
+    if character == "ember":
+        # Neck junction (v0.3.2, second fix): no painted fill at
+        # the junction — the enlarged leaf scarf collar covers the
+        # curved head/body cuts and rides the body motion in both
+        # shells. See fix_ember_neck.py.
+        import fix_ember_neck
+        layers = fix_ember_neck.rebuild(repo, layers)
+        layers["tail"] = _ember_tail_fill(layers["tail"])
     save(repo, character, layers)
+
+
+
+def _green_mask(rgb, hue_min=65):
+    """Hue-based green (scarf) detection; orange/cream fur has
+    hue below ~45 degrees, scarf green above ~70 (olive scarf
+    shadow on the head layer sits near 60)."""
+    f = rgb.astype(np.float32) / 255
+    mx = f.max(axis=2)
+    mn = f.min(axis=2)
+    d = mx - mn
+    hue = np.zeros_like(mx)
+    nz = d > 0.08
+    mr = nz & (mx == f[:, :, 0])
+    hue[mr] = (60 * ((f[:, :, 1] - f[:, :, 2])[mr] / d[mr])) % 360
+    mg = nz & (mx == f[:, :, 1])
+    hue[mg] = 60 * ((f[:, :, 2] - f[:, :, 0])[mg] / d[mg]) + 120
+    mb = nz & (mx == f[:, :, 2])
+    hue[mb] = 60 * ((f[:, :, 0] - f[:, :, 1])[mb] / d[mb]) + 240
+    return (hue > hue_min) & (hue < 175) & (d > 0.10)
+
+
+
+
+def _ember_tail_fill(tail_img):
+    # Fill the rectangular notch between the body's straight
+    # right edge and the tail, on the tail layer (behind the
+    # body), with tail fur stretched leftward and feathered, so
+    # no empty rectangle or hard body edge shows beside the
+    # scarf when the tail swings.
+    arr = np.asarray(tail_img).copy()
+    src = np.asarray(tail_img).astype(np.float32)
+    for y in range(285, 390):
+        xs = np.arange(CANVAS)
+        left = 298 + 14 * np.exp(-((y - 335) / 55) ** 2)
+        dist = left - xs
+        a = np.clip(0.5 - dist / 10.0, 0, 1)
+        a *= min(1.0, (y - 285) / 18 + 0.2, (390 - y) / 18 + 0.2)
+        sample_x = np.clip(xs + 46, 0, 470)
+        green = _green_mask(src[y:y + 1, :, :3].astype(np.uint8))[0]
+        known = ~green & (src[y, :, 3] > 40)
+        if known.any():
+            _, idx = ndimage.distance_transform_edt(
+                ~known, return_indices=True)
+            sample_x = idx[0][sample_x]
+        paint = (arr[y, :, 3] < 40) & (a > 0.02) & (xs < 380) \
+            & (src[y, sample_x, 3] > 40)
+        arr[y, paint, :3] = src[y, sample_x[paint], :3].astype(np.uint8)
+        arr[y, paint, 3] = (255 * a[paint]).astype(np.uint8)
+    return Image.fromarray(arr, "RGBA")
+
 
 
 def fix_lux(repo):
@@ -243,6 +374,8 @@ def main():
     for character in ("pixel", "bolt", "ember"):
         fix_sprite_character(repo, character)
     fix_lux(repo)
+    for character in ("pixel", "ember"):
+        make_eyelids.make_eyelids(repo, character)
     return 0
 
 

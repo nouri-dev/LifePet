@@ -54,7 +54,8 @@ public partial class PetWindow : Window
                 or nameof(PetViewModel.EyeScaleY)
                 or nameof(PetViewModel.PawOffsetY)
                 or nameof(PetViewModel.PawVisible)
-                or nameof(PetViewModel.SparklesVisible))
+                or nameof(PetViewModel.SparklesVisible)
+                or nameof(PetViewModel.LuxArt))
                 RebuildCharacterArt();
             if (e.PropertyName is nameof(PetViewModel.CharacterId))
             {
@@ -157,7 +158,8 @@ public partial class PetWindow : Window
             _viewModel.VisualState,
             _viewModel.EyeScaleY,
             pawUp: _viewModel.PawOffsetY < -2,
-            sparkles: _viewModel.SparklesVisible);
+            sparkles: _viewModel.SparklesVisible,
+            lux: _viewModel.LuxArt);
     }
 
     private CharacterPickerWindow? _pickerWindow;

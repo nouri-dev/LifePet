@@ -124,5 +124,8 @@
   "character.ember.stage.baby": "بچه‌روباه",
   "character.ember.stage.teen": "روباه نوجوان",
   "character.ember.stage.adult": "روباه تیزپا",
-  "character.ember.stage.legend": "شعلهٔ جنگل"
+  "character.ember.stage.legend": "شعلهٔ جنگل",
+  "ability.lux.lantern": "فانوس‌ها با کار واقعی می‌درخشند 🏮",
+  "ability.lux.sovereign": "مهر فرمانروا برقرار است؛ فقط کار واقعی بازش می‌کند ☾",
+  "ability.lux.starCore": "هستهٔ ستاره سطح {level} ✨"
 }

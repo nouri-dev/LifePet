@@ -79,8 +79,12 @@ public sealed partial class PetViewModel : ObservableObject
     [ObservableProperty] private string _characterId = CharacterRegistry.DefaultId;
     [ObservableProperty] private PetCondition _conditionValue = PetCondition.Happy;
 
-    /// <summary>Lux's magic sparkle burst (whistle/commit/mischief).</summary>
+    /// <summary>Lux's magic sparkle burst: Core-timed (whistle/commit/
+    /// mischief/focus), refreshed from state, never ambient.</summary>
     [ObservableProperty] private bool _sparklesVisible;
+
+    /// <summary>Lux ability levels from Core for the art renderer.</summary>
+    [ObservableProperty] private CharacterArt.LuxArt _luxArt = new();
 
     /// <summary>True until the user answers the first-run character
     /// card picker (existing installs without a choice are asked once).</summary>
@@ -188,9 +192,15 @@ public sealed partial class PetViewModel : ObservableObject
         _blinkTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3.4) };
         _blinkTimer.Tick += async (_, _) =>
         {
-            EyeScaleY = 0.1;
+            // Natural blink phases for the painted eyelids:
+            // fast close, short hold, slower open (mirrors Godot).
+            EyeScaleY = 0.55;
             PawOffsetY = PawOffsetY == 0 ? -6 : 0; // typing paws while working
-            await Task.Delay(150);
+            await Task.Delay(60);
+            EyeScaleY = 0.1;
+            await Task.Delay(70);
+            EyeScaleY = 0.55;
+            await Task.Delay(80);
             EyeScaleY = _pet.Condition == PetCondition.Dead ? 0.1
                 : VisualState == PetVisualState.Sleepy ? 0.35 : 1;
         };
@@ -233,7 +243,8 @@ public sealed partial class PetViewModel : ObservableObject
                 // Distraction lock: the pet only stirs. Real activity or
                 // the emergency button opens it, not the whistle.
                 _lockOverlayVm?.SetStatus("lock.whistleStir");
-                Say("msg.whistleStir");
+                Say(IsLux && _pet.State.LuxSovereignLock
+                    ? "msg.luxSovereignStir" : "msg.whistleStir");
             }
             return;
         }
@@ -249,6 +260,7 @@ public sealed partial class PetViewModel : ObservableObject
             return;
         }
         _awakeUntil = DateTimeOffset.Now.AddMinutes(5);
+        _pet.RecordWhistle(); // Lux sparkle burst (Core-timed)
         _sound.Play(PetSound.WhistleResponse);
         if (_pet.Settings.MovementEnabled)
             ReactionRequested?.Invoke(PetReaction.Walk);
@@ -258,11 +270,8 @@ public sealed partial class PetViewModel : ObservableObject
 
     private void OnActivityApplied(ActivityEvent e)
     {
-        if (e.Tag is "commit" or "build-success")
-        {
-            BurstSparkles();
-            if (IsLux && e.Tag == "commit") Say("msg.luxCommit");
-        }
+        if (IsLux && e.Tag == "commit") Say("msg.luxCommit");
+        if (IsLux && e.Tag == "build-success") Say("msg.luxBuild");
         if (_pet.Settings.MovementEnabled && !IsDragging)
             ReactionRequested?.Invoke(ReactionMapper.ForActivity(e));
         if (e.Tag == "session-start")
@@ -313,7 +322,6 @@ public sealed partial class PetViewModel : ObservableObject
         if (decision.Action == MischiefAction.None) return;
         _lastMischiefAt = now;
         _sound.Play(PetSound.Mischief);
-        BurstSparkles();
         switch (decision.Action)
         {
             case MischiefAction.OpenStaleProject
@@ -411,7 +419,8 @@ public sealed partial class PetViewModel : ObservableObject
             _lockOverlayVm?.SetStatus("lock.focusAlreadyRunning");
             return;
         }
-        Say("msg.focusStarted",
+        _pet.RefreshFocusState(true);
+        Say(IsLux ? "msg.luxFocus" : "msg.focusStarted",
             new Dictionary<string, string> { ["minutes"] = minutes.ToString() });
         _focusTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(minutes) };
         _focusTimer.Tick += (_, _) =>
@@ -602,29 +611,12 @@ public sealed partial class PetViewModel : ObservableObject
         ShowLock(target, LockKind.ManualLock, "lock.reason.manual");
     }
 
-    private int _sparkleBurst;
-
-    /// <summary>Lux-only magic sparkle burst on the desktop. A
-    /// generation counter keeps overlapping bursts (whistle right
-    /// after a commit) from switching each other off mid-animation;
-    /// the last burst always restores the plain full-opacity art.</summary>
-    private async void BurstSparkles()
-    {
-        if (!IsLux) return;
-        var burst = ++_sparkleBurst;
-        SparklesVisible = true;
-        await Task.Delay(1100);
-        if (burst == _sparkleBurst)
-            SparklesVisible = false;
-    }
+    private DispatcherTimer? _sparkleTimer;
 
     /// <summary>Character-flavored speech: Lux speaks like a wise star-mage sovereign,
     /// everyone else uses the generic line.</summary>
-    private void SayFlavor(string genericKey, string luxKey)
-    {
-        if (IsLux) BurstSparkles();
+    private void SayFlavor(string genericKey, string luxKey) =>
         Say(IsLux ? luxKey : genericKey);
-    }
 
     [RelayCommand]
     private void SelectCharacter(string? characterId)
@@ -656,6 +648,11 @@ public sealed partial class PetViewModel : ObservableObject
         _lockOverlayVm = new LockOverlayViewModel(
             Loc, _pet.State.Name, target.ProcessName,
             kind, reasonKey, _pet.Settings.ShortFocusMinutes,
+            CharacterId, _pet.Condition,
+            CharacterArt.LuxArt.FromState(_pet.State) with
+            {
+                SovereignLock = IsLux && kind == LockKind.DistractionLock,
+            },
             onWhistle: () => Whistle(),
             onEmergency: () =>
             {
@@ -697,7 +694,9 @@ public sealed partial class PetViewModel : ObservableObject
         _lockOverlay.Show();
         _pet.RecordLockStarted(_lockedAppName, kind);
         _sound.Play(PetSound.Snore);
-        Say(kind == LockKind.WorkNap ? "msg.napping" : "msg.locked",
+        Say(kind == LockKind.WorkNap ? "msg.napping"
+                : IsLux && kind == LockKind.DistractionLock
+                    ? "msg.luxSovereignLock" : "msg.locked",
             new Dictionary<string, string> { ["app"] = target.ProcessName });
     }
 
@@ -714,7 +713,7 @@ public sealed partial class PetViewModel : ObservableObject
         if (celebrate)
         {
             _sound.Play(PetSound.Happy);
-            Say("msg.unlockedRealActivity");
+            Say(IsLux ? "msg.luxUnlocked" : "msg.unlockedRealActivity");
         }
         else if (trigger == UnlockTrigger.Whistle)
         {
@@ -824,6 +823,25 @@ public sealed partial class PetViewModel : ObservableObject
             MouthGeometry = Geometry.Parse("M 4,2 Q 10,8 16,2");
         }
         PawVisible = VisualState == PetVisualState.Working;
+        LuxArt = CharacterArt.LuxArt.FromState(state);
+        var now = DateTimeOffset.Now;
+        SparklesVisible = LuxAbilities.SparklesActive(state, now);
+        _sparkleTimer?.Stop();
+        if (SparklesVisible)
+        {
+            var remaining = state.LuxSparkleUntilUnix
+                - now.ToUnixTimeMilliseconds() / 1000.0;
+            _sparkleTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(Math.Max(0.05, remaining)),
+            };
+            _sparkleTimer.Tick += (_, _) =>
+            {
+                _sparkleTimer?.Stop();
+                Refresh();
+            };
+            _sparkleTimer.Start();
+        }
         OnPropertyChanged(nameof(IsHardcore));
         OnPropertyChanged(nameof(SoundOn));
         OnPropertyChanged(nameof(MovementOn));

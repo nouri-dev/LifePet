@@ -51,6 +51,14 @@
       ]
     },
     {
+      "name": "eyelids",
+      "file": "rig/eyelids.png",
+      "pivot": [
+        216,
+        193
+      ]
+    },
+    {
       "name": "accessory",
       "file": "rig/accessory.png",
       "pivot": [

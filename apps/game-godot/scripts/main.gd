@@ -462,8 +462,13 @@ func _refresh() -> void:
 	# override it briefly, then it returns to the clear presence
 	# text (home / desktop / sleeping on an app).
 	if _time >= _status_override_until:
-		status_label.text = t("game.atHome") if loc == "Home" else \
-			t("game.sleepingOnApp") if loc == "SleepingOnApp" else t("game.outside")
+		# Sovereign lock reads differently in the house too: the seal
+		# holds until real activity, a whistle will not open it.
+		status_label.text = t("ability.lux.sovereign") \
+			if bool(s.get("LuxSovereignLock", false)) \
+			else t("game.atHome") if loc == "Home" \
+			else t("game.sleepingOnApp") if loc == "SleepingOnApp" \
+			else t("game.outside")
 	# Character/home transition: soft fade when the character (and
 	# therefore the home theme) changes under us.
 	var character_now: String = store.character_id()
@@ -479,6 +484,9 @@ func _refresh() -> void:
 		character_now, STAGE_IDS[stage_index]])
 	level_label.text = "⭐ " + t("game.level").replace(
 		"{level}", str(int(s.get("Level", 1))))
+	if character_now == "lux":
+		level_label.text += " · " + t("ability.lux.starCore").replace(
+			"{level}", str(int(s.get("LuxStarCoreLevel", 0))))
 	for key in stat_bars:
 		var value := clampf(float(s.get(key, 0)), 0.0, 100.0)
 		stat_bars[key].value = value

@@ -328,5 +328,16 @@
   "character.pixel.greeting": "سلام! من پیکسلم 🐾",
   "character.lux.greeting": "سلام. من لوکسم، جادوگر ستاره‌ای. ✨",
   "character.bolt.greeting": "سلام! من بولتم. سیستم آماده‌ست. 🤖",
-  "character.ember.greeting": "سلام سلام! من اخگرم! 🦊"
+  "character.ember.greeting": "سلام سلام! من اخگرم! 🦊",
+  "msg.luxBuild": "بیلد سبز شد؛ فانوس‌هایم به افتخارت می‌درخشند ✨",
+  "msg.luxFocus": "تمرکز شروع شد. فانوس‌ها روشن‌اند، من نگهبانی می‌دهم 🏮",
+  "msg.luxSovereignLock": "مهر فرمانروا روی {app} نشست؛ فقط کار واقعی جابه‌جایم می‌کند ☾",
+  "msg.luxSovereignStir": "سوت را شنیدم، ولی مهر فرمانروا با سوت باز نمی‌شود؛ کار واقعی بیاور ☾",
+  "msg.luxUnlocked": "پیمان انجام شد؛ مهر برداشته شد. آفرین ✨",
+  "lock.sovereignTitle": "قفل فرمانروا ☾",
+  "lock.sovereignText": "لوکس با مهر فرمانروا روی {app} نشسته است.\n{reason}\nسوت این مهر را باز نمی‌کند؛ یک تمرکز {minutes} دقیقه‌ای تمام کن یا کامیت بزن تا خودش کنار برود.",
+  "diary.luxSovereign.title": "مهر فرمانروا",
+  "diary.luxSovereign.text": "{name} با مهر فرمانروا روی {app} نشست؛ فقط کار واقعی مهر را برمی‌دارد.",
+  "diary.luxStarCore.title": "هستهٔ ستاره روشن‌تر شد",
+  "diary.luxStarCore.text": "گیرهٔ هلال {name} به سطح {level} رسید؛ پیشرفت واقعی، نور واقعی."
 }
